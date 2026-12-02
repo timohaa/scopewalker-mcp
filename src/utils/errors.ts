@@ -8,9 +8,9 @@ export function createError(
 ): ErrorResponse {
   return {
     error: {
+      ...details,
       code,
       message,
-      ...details,
     },
   };
 }

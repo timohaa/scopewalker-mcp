@@ -15,6 +15,6 @@ export interface ErrorResponse {
     code: ErrorCode;
     message: string;
     path?: string;
-    details?: Record<string, unknown>;
+    [detail: string]: unknown;
   };
 }

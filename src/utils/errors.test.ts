@@ -13,9 +13,12 @@ describe("errors", () => {
       const error = createError("PARSE_ERROR", "Failed to parse", {
         path: "/some/path",
         line: 42,
+        code: "foreign",
+        message: "foreign",
       });
       expect(error.error.path).toBe("/some/path");
-      expect((error.error as Record<string, unknown>).line).toBe(42);
+      expect(error.error.line).toBe(42);
+      expect(error.error).toMatchObject({ code: "PARSE_ERROR", message: "Failed to parse" });
     });
   });
 });
