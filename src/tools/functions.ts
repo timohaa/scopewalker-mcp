@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import type { SourceScan } from "../lib/sourceFileWalker.js";
 import {
   type FunctionCountsResult,
@@ -84,19 +84,7 @@ export function registerFunctionsTool(server: McpServer, context: ToolContext): 
       const { resolvedPath, isDirectory } = pathValidation;
       const detail = args.detail ?? "counts";
 
-      let filePaths: string[];
-      if (isDirectory) {
-        filePaths = await findFiles({
-          cwd: resolvedPath,
-          allowedRoot: pathValidation.allowedRoot,
-          includeHidden: args.include_hidden,
-          ignorePatterns: args.ignore_patterns,
-          extensions: args.extensions,
-          maxDepth: args.max_depth,
-        });
-      } else {
-        filePaths = [resolvedPath];
-      }
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const scan = { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files };
       if (detail === "lines") {

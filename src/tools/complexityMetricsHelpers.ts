@@ -2,7 +2,7 @@ import type Parser from "tree-sitter";
 import { walkSubtree, walkNode } from "../lib/astWalker.js";
 export { walkNode };
 export { extractFunctionName } from "../lib/functionNames.js";
-import { isLetElse, isShortCircuit } from "./complexityMetricsBranches.js";
+import { countShortCircuits, isLetElse } from "./complexityMetricsBranches.js";
 import { isElseIfBranch } from "./complexityMetricsElseIf.js";
 export { findHotspots, calculateSummary } from "./complexityMetricsHotspots.js";
 export { NESTING_TYPES, calculateNestingDepth } from "./complexityMetricsNesting.js";
@@ -77,7 +77,7 @@ function getNodeComplexityIncrement(node: Parser.SyntaxNode, nesting: number): n
     return isElseIfBranch(node) ? 1 : 1 + nesting;
   }
 
-  return isShortCircuit(node) ? 1 : 0;
+  return countShortCircuits(node);
 }
 
 /**

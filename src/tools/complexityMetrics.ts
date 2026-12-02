@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type Parser from "tree-sitter";
-import { findFiles } from "../lib/glob.js";
+import { maxOf } from "../lib/maxOf.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
 import { countImports, parseCode } from "../lib/treeSitter.js";
 import { analysisLanguage, type GrammarId } from "../lib/treeSitterGrammars.js";
@@ -77,19 +78,7 @@ export function registerComplexityMetricsTool(server: McpServer, context: ToolCo
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      let filePaths: string[];
-      if (isDirectory) {
-        filePaths = await findFiles({
-          cwd: resolvedPath,
-          allowedRoot: pathValidation.allowedRoot,
-          includeHidden: args.include_hidden,
-          ignorePatterns: args.ignore_patterns,
-          extensions: args.extensions,
-          maxDepth: args.max_depth,
-        });
-      } else {
-        filePaths = [resolvedPath];
-      }
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const { files: allFiles, functionStats } = await analyzeComplexity({
         filePaths,
@@ -204,11 +193,11 @@ async function calculateMetrics(
     }
   });
 
-  const maxNesting = nestingDepths.length > 0 ? Math.max(...nestingDepths) : 0;
+  const maxNesting = maxOf(nestingDepths);
   const avgNesting =
     nestingDepths.length > 0 ? nestingDepths.reduce((a, b) => a + b, 0) / nestingDepths.length : 0;
 
-  const maxParams = paramCounts.length > 0 ? Math.max(...paramCounts) : 0;
+  const maxParams = maxOf(paramCounts);
   const avgParams =
     paramCounts.length > 0 ? paramCounts.reduce((a, b) => a + b, 0) / paramCounts.length : 0;
 

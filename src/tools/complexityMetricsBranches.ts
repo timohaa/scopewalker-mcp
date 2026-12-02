@@ -14,7 +14,15 @@ const expressions = new Set([
 ]);
 const operators = new Set(["&&", "||", "and", "or", "??", "??=", "&&=", "||="]);
 
-/** Matches operators whose right operand is conditionally evaluated. */
-export function isShortCircuit(node: Parser.SyntaxNode): boolean {
-  return expressions.has(node.type) && node.children.some((child) => operators.has(child.type));
+/**
+ * Counts the operators in a node whose right operand is conditionally evaluated.
+ *
+ * Binary operators nest, so each node holds at most one. Rust's `let_chain`
+ * (`if let Some(x) = a && let Some(y) = b`) is flat: one node holds every `&&`.
+ */
+export function countShortCircuits(node: Parser.SyntaxNode): number {
+  if (node.type === "let_chain") return node.children.filter((child) => child.type === "&&").length;
+  return expressions.has(node.type) && node.children.some((child) => operators.has(child.type))
+    ? 1
+    : 0;
 }

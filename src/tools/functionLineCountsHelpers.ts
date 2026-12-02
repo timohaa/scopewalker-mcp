@@ -1,3 +1,4 @@
+import { maxOf } from "../lib/maxOf.js";
 import type { CommentInfo, FunctionLocation } from "../lib/treeSitter.js";
 import type { FileFunctionLineCount, FunctionLineCountsResult, LineStats } from "../types/index.js";
 
@@ -98,15 +99,15 @@ export function sortFiles(
   switch (sortBy) {
     case "lines_desc":
       sorted.sort((a, b) => {
-        const maxA = Math.max(...a.functions.map((f) => f.lines.total), 0);
-        const maxB = Math.max(...b.functions.map((f) => f.lines.total), 0);
+        const maxA = maxOf(a.functions.map((f) => f.lines.total));
+        const maxB = maxOf(b.functions.map((f) => f.lines.total));
         return maxB - maxA;
       });
       break;
     case "lines_asc":
       sorted.sort((a, b) => {
-        const maxA = Math.max(...a.functions.map((f) => f.lines.total), 0);
-        const maxB = Math.max(...b.functions.map((f) => f.lines.total), 0);
+        const maxA = maxOf(a.functions.map((f) => f.lines.total));
+        const maxB = maxOf(b.functions.map((f) => f.lines.total));
         return maxA - maxB;
       });
       break;

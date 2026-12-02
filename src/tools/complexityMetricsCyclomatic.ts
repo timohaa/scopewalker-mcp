@@ -1,6 +1,6 @@
 import type Parser from "tree-sitter";
 import { walkSubtree } from "../lib/astWalker.js";
-import { isLetElse, isShortCircuit } from "./complexityMetricsBranches.js";
+import { countShortCircuits, isLetElse } from "./complexityMetricsBranches.js";
 
 // Classic McCabe decision points: one edge added to the control-flow graph.
 //
@@ -67,6 +67,42 @@ export const DECISION_TYPES = [
 // so each needs a discriminator rather than a list entry.
 export const CONDITIONAL_ARM_TYPES = ["case_statement", "switch_label", "case_clause", "match_arm"];
 
+/**
+ * Returns the only child of a pattern wrapper, ignoring parentheses. `(p)` is a group
+ * and parses as a tuple_pattern without a comma. A real sequence (`()`, `(p,)`,
+ * `(p, q)`) and a signed number (`-1`) have zero or several such children.
+ */
+function soleOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
+  const operands = node.children.filter((child) => !["(", ")"].includes(child.type));
+  return operands.length === 1 ? operands[0] : undefined;
+}
+
+/**
+ * Returns true when a Python match pattern accepts every subject: the wildcard, a
+ * bare capture name, or one of those wrapped in parentheses, `as` or an alternative.
+ */
+function isIrrefutablePythonPattern(node: Parser.SyntaxNode | null | undefined): boolean {
+  if (!node) return false;
+  // The wildcard is an unnamed `_` token.
+  if (node.type === "_") return true;
+  // `y` captures; a dotted `Color.RED` is a value pattern and compares.
+  if (node.type === "dotted_name") return node.namedChildCount === 1;
+  if (node.type === "union_pattern") return node.children.some(isIrrefutablePythonPattern);
+  if (node.type === "as_pattern") return isIrrefutablePythonPattern(node.firstChild);
+  const isWrapper = ["case_pattern", "tuple_pattern"].includes(node.type);
+  return isWrapper && isIrrefutablePythonPattern(soleOperand(node));
+}
+
+/** Returns true for a Python `case` arm that can reject a subject. */
+function isCountingPythonArm(node: Parser.SyntaxNode): boolean {
+  if (node.childForFieldName("guard")) return true;
+  // A comma directly under the clause makes an open sequence pattern (`case _, 1:`,
+  // `case _,:`), which rejects every subject that is not a matching sequence.
+  if (node.children.some((child) => child.type === ",")) return true;
+  const pattern = node.namedChildren.find((child) => child.type === "case_pattern");
+  return pattern !== undefined && !isIrrefutablePythonPattern(pattern);
+}
+
 /** Returns true for a real switch arm, false for its default/wildcard form. */
 function isCountingArm(node: Parser.SyntaxNode): boolean {
   // C and C++: `case 1:` carries a `value` field, `default:` does not. Counting
@@ -77,15 +113,11 @@ function isCountingArm(node: Parser.SyntaxNode): boolean {
   // One entry therefore covers both the colon form and the arrow form.
   if (node.type === "switch_label") return node.namedChildCount > 0;
 
-  // Python case_clause wraps a case_pattern, Rust match_arm a match_pattern. The
-  // catch-all `_` is an unnamed token, so the pattern node has zero named children
-  // exactly when the arm is `case _:` or `_ =>`.
-  if (node.type === "case_clause" && node.childForFieldName("guard")) return true;
-  const pattern =
-    node.type === "case_clause"
-      ? node.namedChildren.find((child) => child.type === "case_pattern")
-      : node.childForFieldName("pattern");
-  return (pattern?.namedChildCount ?? 0) > 0;
+  if (node.type === "case_clause") return isCountingPythonArm(node);
+
+  // Rust match_arm wraps a match_pattern. The catch-all `_` is an unnamed token, so
+  // the pattern node has zero named children exactly when the arm is `_ =>`.
+  return (node.childForFieldName("pattern")?.namedChildCount ?? 0) > 0;
 }
 
 /** Returns the decision-point increment for a single node. */
@@ -97,7 +129,7 @@ function getDecisionIncrement(node: Parser.SyntaxNode): number {
 
   if (CONDITIONAL_ARM_TYPES.includes(node.type)) return isCountingArm(node) ? 1 : 0;
 
-  return isShortCircuit(node) || isLetElse(node) ? 1 : 0;
+  return isLetElse(node) ? 1 : countShortCircuits(node);
 }
 
 /**

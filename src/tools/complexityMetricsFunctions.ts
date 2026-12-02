@@ -1,5 +1,6 @@
 import type Parser from "tree-sitter";
 import { walkNode } from "../lib/astWalker.js";
+import { maxOf } from "../lib/maxOf.js";
 import { getFunctionNodeTypes } from "../lib/treeSitter.js";
 import type { FunctionComplexity, SupportedLanguage } from "../types/index.js";
 import { calculateCyclomaticComplexity } from "./complexityMetricsCyclomatic.js";
@@ -84,9 +85,9 @@ export function rollUpFunctionMetrics(functions: FunctionAnalysis[]): FunctionRo
 
   return {
     function_count: functions.length,
-    max_cyclomatic_complexity: Math.max(...cyclomatic),
+    max_cyclomatic_complexity: maxOf(cyclomatic),
     avg_cyclomatic_complexity: Math.round((total / functions.length) * 10) / 10,
-    max_cognitive_complexity: Math.max(...functions.map((f) => f.cognitive)),
+    max_cognitive_complexity: maxOf(functions.map((f) => f.cognitive)),
   };
 }
 

@@ -47,16 +47,21 @@ function countGoParameters(children: Parser.SyntaxNode[]): number {
 /**
  * Counts actual parameters, excluding language-specific non-parameter nodes.
  *
- * Rust's receiver is one node type whatever its form (`self`, `mut self`, `&self`,
- * `&mut self`), so dropping it matches the Python and Go receiver rules and makes
- * the same five-parameter method report 5 in all three languages.
+ * Rust's shorthand receiver is one node type whatever its form (`self`, `mut self`,
+ * `&self`, `&mut self`). A typed receiver (`self: Box<Self>`) is an ordinary
+ * `parameter` whose pattern is the `self` keyword node. Dropping both matches the
+ * Python and Go receiver rules and makes the same five-parameter method report 5
+ * in all three languages.
  */
 function countActualParameters(paramsNode: Parser.SyntaxNode, language: SupportedLanguage): number {
   const children = paramsNode.namedChildren.filter((child) => !child.isExtra);
 
   if (language === "go") return countGoParameters(children);
   if (language === "python") return pythonArguments(children).length;
-  if (language === "rust") return children.filter((c) => c.type !== "self_parameter").length;
+  if (language === "rust")
+    return children.filter(
+      (c) => c.type !== "self_parameter" && c.childForFieldName("pattern")?.type !== "self"
+    ).length;
 
   if (language === "java")
     return children.filter((child) => child.type !== "receiver_parameter").length;
