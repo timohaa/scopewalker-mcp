@@ -32,3 +32,22 @@ import "os"`;
     expect(await countImports(code, "go")).toBe(2);
   });
 });
+
+it.each([
+  ["require.nil?", 0],
+  ["self.require(:x)", 0],
+  ["Params.require(:x)", 0],
+  ['require("json").nil?', 1],
+  ["require_relative 'helper'", 1],
+])("counts Ruby imports in %s", async (code, expected) => {
+  expect(await countImports(code, "ruby")).toBe(expected);
+});
+
+it("counts a Python future statement once", async () => {
+  expect(
+    await countImports(
+      'from __future__ import annotations, division\nimport os\n"import sys"',
+      "python"
+    )
+  ).toBe(2);
+});

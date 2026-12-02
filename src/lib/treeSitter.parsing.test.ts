@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { countImports, getComments, getFunctions, parseCode } from "./treeSitter.js";
+import { detectGrammar, countImports, getComments, getFunctions, parseCode } from "./treeSitter.js";
 
 describe("getFunctions", () => {
   it("extracts TypeScript functions", async () => {
@@ -83,6 +83,22 @@ function second() {}`;
 });
 
 describe("parseCode", () => {
+  it("keeps TypeScript assertions and TSX elements distinct across cached parses", async () => {
+    const cast = "const x = <number>foo;\nfunction later() {}";
+    for (const [file, code, node] of [
+      ["cast.ts", cast, "type_assertion"],
+      ["component.TSX", "const view = <Button />;", "jsx_self_closing_element"],
+      ["cast.ts", cast, "type_assertion"],
+    ] as const) {
+      const grammar = detectGrammar(file);
+      if (grammar === null) throw new Error("Missing grammar for " + file);
+      const root = (await parseCode(code, grammar))?.rootNode;
+      expect(root?.hasError).toBe(false);
+      expect(root?.descendantsOfType(node)).toHaveLength(1);
+      if (file === "cast.ts") expect(root?.lastNamedChild?.type).toBe("function_declaration");
+    }
+  });
+
   it("returns AST tree for valid code", async () => {
     const tree = await parseCode("const x = 1;", "typescript");
     expect(tree).not.toBeNull();

@@ -1,6 +1,8 @@
 import type Parser from "tree-sitter";
 import type { SupportedLanguage } from "../types/index.js";
+import { walkSubtree } from "./astWalker.js";
 import { parseCode } from "./treeSitter.js";
+import { analysisLanguage, type GrammarId } from "./treeSitterGrammars.js";
 
 // Top-level import nodes are counted directly; Go's grouped `import (...)` block
 // is the exception, since processGoImportDeclaration below counts its nested
@@ -8,7 +10,7 @@ import { parseCode } from "./treeSitter.js";
 const IMPORT_NODE_TYPES: Record<SupportedLanguage, string[]> = {
   typescript: ["import_statement", "call_expression"],
   javascript: ["import_statement", "call_expression"],
-  python: ["import_statement", "import_from_statement"],
+  python: ["import_statement", "import_from_statement", "future_import_statement"],
   go: ["import_declaration"],
   rust: ["use_declaration"],
   java: ["import_declaration"],
@@ -21,18 +23,23 @@ const IMPORT_NODE_TYPES: Record<SupportedLanguage, string[]> = {
  * Counts import/dependency statements using AST analysis, so comments and
  * string contents are never mistaken for import syntax.
  */
-export async function countImports(code: string, language: SupportedLanguage): Promise<number> {
-  const tree = await parseCode(code, language);
+export async function countImports(code: string, grammar: GrammarId): Promise<number> {
+  const tree = await parseCode(code, grammar);
   if (tree === null) {
     return 0;
   }
 
+  const language = analysisLanguage(grammar);
   const importTypes = IMPORT_NODE_TYPES[language];
   let count = 0;
 
-  walkTreeForImports(tree.rootNode, language, importTypes, () => {
-    count++;
-  });
+  walkSubtree(
+    tree.rootNode,
+    (node) =>
+      !processImportNode(node, language, importTypes, () => {
+        count++;
+      })
+  );
 
   return count;
 }
@@ -45,7 +52,8 @@ function isRequireCall(node: Parser.SyntaxNode): boolean {
 
 /** Checks if a Ruby call is a require/require_relative call. */
 function isRubyRequireCall(node: Parser.SyntaxNode): boolean {
-  const method = node.children.find((c) => c.type === "identifier");
+  if (node.childForFieldName("receiver") !== null) return false;
+  const method = node.childForFieldName("method");
   return method?.text === "require" || method?.text === "require_relative";
 }
 
@@ -94,22 +102,4 @@ function processImportNode(
   }
 
   return false;
-}
-
-/**
- * Traverses AST to find and count import nodes.
- * Handles language-specific patterns like require() calls in JS/TS.
- */
-function walkTreeForImports(
-  node: Parser.SyntaxNode,
-  language: SupportedLanguage,
-  importTypes: string[],
-  callback: (node: Parser.SyntaxNode) => void
-): void {
-  const skipRecursion = processImportNode(node, language, importTypes, callback);
-  if (skipRecursion) return;
-
-  for (const child of node.children) {
-    walkTreeForImports(child, language, importTypes, callback);
-  }
 }

@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
-import type { SupportedLanguage } from "../types/index.js";
+import { walkSubtree } from "./astWalker.js";
 import { parseCode } from "./treeSitter.js";
+import type { GrammarId } from "./treeSitterGrammars.js";
 
 export interface CommentInfo {
   startLine: number;
@@ -13,37 +14,42 @@ export interface CommentInfo {
 }
 
 /**
+ * Builds the 1-based line range, 0-based column range and text for one comment node.
+ * A node that ends at column 0 of a later row ends on the previous line.
+ */
+function toCommentInfo(node: Parser.SyntaxNode): CommentInfo {
+  const { row, column } = node.endPosition;
+  const endsAtNewline = column === 0 && row > node.startPosition.row;
+  const text = node.text;
+  const lastLine = endsAtNewline ? (text.split(/\r?\n/).at(-2) ?? "") : "";
+  return {
+    startLine: node.startPosition.row + 1,
+    endLine: endsAtNewline ? row : row + 1,
+    startColumn: node.startPosition.column,
+    endColumn: endsAtNewline
+      ? lastLine.length + (row === node.startPosition.row + 1 ? node.startPosition.column : 0)
+      : column,
+    text,
+  };
+}
+
+/**
  * Extracts comment nodes from parsed code.
  * Returns line ranges for each comment for accurate counting.
  */
-export async function getComments(
-  code: string,
-  language: SupportedLanguage
-): Promise<CommentInfo[]> {
-  const tree = await parseCode(code, language);
+export async function getComments(code: string, grammar: GrammarId): Promise<CommentInfo[]> {
+  const tree = await parseCode(code, grammar);
   if (tree === null) {
     return [];
   }
 
   const comments: CommentInfo[] = [];
-  walkTreeForComments(tree.rootNode, comments);
+  walkSubtree(tree.rootNode, (node) => {
+    // Node type names for comments vary by grammar.
+    if (node.type === "comment" || node.type === "line_comment" || node.type === "block_comment") {
+      comments.push(toCommentInfo(node));
+    }
+    return true;
+  });
   return comments;
-}
-
-/** Traverses AST to find comment nodes. */
-function walkTreeForComments(node: Parser.SyntaxNode, comments: CommentInfo[]): void {
-  // Tree-sitter uses "comment" type for most languages
-  if (node.type === "comment" || node.type === "line_comment" || node.type === "block_comment") {
-    comments.push({
-      startLine: node.startPosition.row + 1,
-      endLine: node.endPosition.row + 1,
-      startColumn: node.startPosition.column,
-      endColumn: node.endPosition.column,
-      text: node.text,
-    });
-  }
-
-  for (const child of node.children) {
-    walkTreeForComments(child, comments);
-  }
 }

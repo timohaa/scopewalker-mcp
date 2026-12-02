@@ -3,17 +3,19 @@ import Parser from "tree-sitter";
 import type { SupportedLanguage } from "../types/index.js";
 import { MAX_WALK_DEPTH } from "./astWalker.js";
 import { extractFunctionName } from "./functionNames.js";
-import { loadGrammar } from "./treeSitterGrammars.js";
+import { analysisLanguage, loadGrammar, type GrammarId } from "./treeSitterGrammars.js";
 
 // Re-exported so tools import imports and comments through this module alongside parsing
 export { countImports } from "./treeSitterImports.js";
 export { getComments, type CommentInfo } from "./treeSitterComments.js";
 
-const parsers = new Map<SupportedLanguage, Parser>();
+const parsers = new Map<GrammarId, Parser>();
 
-const EXTENSION_MAP: Record<string, SupportedLanguage> = {
+const EXTENSION_MAP: Record<string, GrammarId> = {
   ".ts": "typescript",
-  ".tsx": "typescript",
+  ".mts": "typescript",
+  ".cts": "typescript",
+  ".tsx": "tsx",
   ".js": "javascript",
   ".jsx": "javascript",
   ".mjs": "javascript",
@@ -66,7 +68,7 @@ const CPP_HEADER_MARKERS = [
  * `code` is optional so existing extension-only callers keep working; pass it
  * wherever the file has already been read, or every C++ header is parsed as C.
  */
-export function detectLanguage(filePath: string, code?: string): SupportedLanguage | null {
+export function detectGrammar(filePath: string, code?: string): GrammarId | null {
   const ext = extname(filePath).toLowerCase();
   const language = EXTENSION_MAP[ext] ?? null;
 
@@ -77,6 +79,12 @@ export function detectLanguage(filePath: string, code?: string): SupportedLangua
   return language;
 }
 
+/** Returns the analysis language shared by parser dialects. */
+export function detectLanguage(filePath: string, code?: string): SupportedLanguage | null {
+  const grammar = detectGrammar(filePath, code);
+  return grammar === null ? null : analysisLanguage(grammar);
+}
+
 /** Returns true when a `.h` file contains syntax no C compiler accepts. */
 function isCppHeader(code: string): boolean {
   return CPP_HEADER_MARKERS.some((marker) => marker.test(code));
@@ -85,7 +93,7 @@ function isCppHeader(code: string): boolean {
 /**
  * Gets or creates a parser for the given language.
  */
-async function getParser(language: SupportedLanguage): Promise<Parser | null> {
+async function getParser(language: GrammarId): Promise<Parser | null> {
   const existing = parsers.get(language);
   if (existing !== undefined) {
     return existing;
@@ -105,11 +113,8 @@ async function getParser(language: SupportedLanguage): Promise<Parser | null> {
 /**
  * Parses source code and extracts function locations.
  */
-export async function getFunctions(
-  code: string,
-  language: SupportedLanguage
-): Promise<FunctionLocation[]> {
-  const parser = await getParser(language);
+export async function getFunctions(code: string, grammar: GrammarId): Promise<FunctionLocation[]> {
+  const parser = await getParser(grammar);
   if (parser === null) {
     return [];
   }
@@ -117,7 +122,7 @@ export async function getFunctions(
   const tree = parser.parse(code);
   const functions: FunctionLocation[] = [];
 
-  walkTree(tree.rootNode, language, functions);
+  walkTree(tree.rootNode, analysisLanguage(grammar), functions);
 
   return functions;
 }
@@ -186,7 +191,7 @@ export function getFunctionNodeTypes(language: SupportedLanguage): string[] {
     case "rust":
       return ["function_item"];
     case "java":
-      return ["method_declaration", "constructor_declaration"];
+      return ["method_declaration", "constructor_declaration", "compact_constructor_declaration"];
     case "c":
     case "cpp":
       return ["function_definition"];
@@ -200,11 +205,8 @@ export function getFunctionNodeTypes(language: SupportedLanguage): string[] {
 /**
  * Parses code and returns the syntax tree for custom queries, or null if the grammar cannot load.
  */
-export async function parseCode(
-  code: string,
-  language: SupportedLanguage
-): Promise<Parser.Tree | null> {
-  const parser = await getParser(language);
+export async function parseCode(code: string, grammar: GrammarId): Promise<Parser.Tree | null> {
+  const parser = await getParser(grammar);
   if (parser === null) {
     return null;
   }

@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SupportedLanguage } from "../types/index.js";
 import { isFileWithinSizeLimit } from "../utils/fileGuards.js";
-import { detectLanguage } from "./treeSitter.js";
+import { detectGrammar } from "./treeSitter.js";
+import { analysisLanguage, type GrammarId } from "./treeSitterGrammars.js";
 
 /** One readable source file, resolved and language-detected. */
 export interface SourceFile {
@@ -10,6 +11,7 @@ export interface SourceFile {
   /** Path as reported in tool output: relative when scanning a directory. */
   relativePath: string;
   language: SupportedLanguage;
+  grammar: GrammarId;
   code: string;
 }
 
@@ -24,22 +26,30 @@ export interface SourceScan {
   maxFiles?: number | undefined;
 }
 
+/** Reads a file's text, or returns null when it is oversized or unreadable. */
+async function readIfWithinLimit(fullPath: string): Promise<string | null> {
+  try {
+    if (!(await isFileWithinSizeLimit(fullPath))) return null;
+    return await readFile(fullPath, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Yields every readable, supported, within-size-limit file from a scan list,
  * stopping after `maxFiles` of them.
  *
- * Several tools repeated this preamble verbatim before their own analysis. This
- * uses a generator because the callers accumulate different result shapes.
- * A generic reduction would not suit all of them.
+ * This is a generator because callers accumulate different result shapes, so a
+ * single reduction would not fit all of them.
  *
  * Files are skipped, not reported, when the language is unrecognised, the file
  * exceeds the size guard, or the read fails; a scan must survive an unreadable
  * file. The yield sits outside the try so that a throw from the *caller's*
  * analysis propagates instead of being mistaken for an unreadable file.
  *
- * `maxFiles` counts files yielded, not paths consumed, which is the whole point
- * of applying it here: a README at the top of the walk no longer spends the
- * caller's `max_files` budget on a file nothing can analyze. Being lazy, the
+ * `maxFiles` counts files yielded, not paths consumed, so a file with an
+ * unsupported extension (a README) does not spend the budget. Being lazy, the
  * generator also stops reading once the caller has enough.
  */
 export async function* walkSourceFiles({
@@ -56,22 +66,16 @@ export async function* walkSourceFiles({
 
     const fullPath = isDirectory ? join(basePath, filePath) : filePath;
     const relativePath = isDirectory ? filePath : fullPath;
-    const byExtension = detectLanguage(fullPath);
+    const byExtension = detectGrammar(fullPath);
 
     if (!byExtension) continue;
 
-    let code: string;
-    try {
-      const withinLimit = await isFileWithinSizeLimit(fullPath);
-      if (!withinLimit) continue;
-      code = await readFile(fullPath, "utf-8");
-    } catch {
-      continue;
-    }
+    const code = await readIfWithinLimit(fullPath);
+    if (code === null) continue;
 
     // A `.h` header can be C++; only the content can tell.
-    const language = detectLanguage(fullPath, code) ?? byExtension;
+    const grammar = detectGrammar(fullPath, code) ?? byExtension;
     yielded++;
-    yield { fullPath, relativePath, language, code };
+    yield { fullPath, relativePath, language: analysisLanguage(grammar), grammar, code };
   }
 }

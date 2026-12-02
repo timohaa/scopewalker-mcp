@@ -1,12 +1,23 @@
 import type Parser from "tree-sitter";
 import type { SupportedLanguage } from "../types/index.js";
 
-const grammarCache = new Map<SupportedLanguage, Parser.Language>();
+export type GrammarId = SupportedLanguage | "tsx";
+
+/** Maps parser dialects to their analysis language. */
+export function analysisLanguage(grammar: GrammarId): SupportedLanguage {
+  return grammar === "tsx" ? "typescript" : grammar;
+}
+
+const grammarCache = new Map<GrammarId, Parser.Language>();
 
 type GrammarLoader = () => Promise<Parser.Language | undefined>;
 
-const grammarLoaders: Record<SupportedLanguage, GrammarLoader> = {
+const grammarLoaders: Record<GrammarId, GrammarLoader> = {
   typescript: async () => {
+    const mod = await import("tree-sitter-typescript");
+    return mod.default.typescript;
+  },
+  tsx: async () => {
     const mod = await import("tree-sitter-typescript");
     return mod.default.tsx;
   },
@@ -45,7 +56,7 @@ const grammarLoaders: Record<SupportedLanguage, GrammarLoader> = {
 };
 
 /** Lazily loads and caches tree-sitter grammar for a language. */
-export async function loadGrammar(language: SupportedLanguage): Promise<Parser.Language | null> {
+export async function loadGrammar(language: GrammarId): Promise<Parser.Language | null> {
   const cached = grammarCache.get(language);
   if (cached) return cached;
 
