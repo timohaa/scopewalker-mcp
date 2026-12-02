@@ -10,7 +10,7 @@ Entries fall into two categories:
 - **Limitations**: the tool is knowingly incomplete, and the behaviour is documented in
   `docs/tools-*.md`. This list collects those gaps in one place.
 
-The entries were verified against version 1.4.0.
+The entries were verified against version 1.4.4.
 
 ---
 
@@ -32,8 +32,8 @@ and definitions wrapped in conditionals. For example,
 The inventory has no module item type, so it cannot nest `helper` under `Helpers`.
 
 Class members remain nested under their class. Methods inside `class << self` bodies
-remain omitted. `get_documentation_coverage` uses a separate walk and labels module
-definitions as methods.
+remain omitted from the inventory. `get_documentation_coverage` uses a separate walk and
+labels `def`s in module bodies as methods.
 
 See `docs/tools-health.md`.
 
@@ -56,17 +56,16 @@ codebases.
 
 ### Rust `impl` methods are reported as standalone functions
 
-**Tools:** `get_code_inventory`, `get_documentation_coverage`
+**Tools:** `get_code_inventory`
 
 Methods inside an `impl Widget` block are not nested under `Widget`. The inventory lists
 `Widget` as a class and `pub fn draw` as a separate top-level function. The private
 `fn secret` is listed the same way when `include_private: true` is passed.
-`get_documentation_coverage` types both `function` rather than `method`.
+`get_documentation_coverage` types `impl` functions as `method`.
 
 Go, C/C++, Python, and Ruby all attach members to their type. Rust `impl` blocks are the
 outlier. A Rust `trait`'s own members are not: both required method signatures and
-provided default methods are listed under the trait in `get_code_inventory`, and
-`get_documentation_coverage` types them `method`.
+provided default methods are listed under the trait in `get_code_inventory`.
 
 See `docs/tools-health.md`.
 
@@ -153,33 +152,6 @@ The first covers everything an ordinary class writes; the rest are metaprogrammi
 declaration site no longer states the answer.
 
 See `docs/tools-health.md`.
-
-### Only the `.gitignore` at the scanned path is honored
-
-**Tools:** `check_thresholds`, `get_code_inventory`, `get_code_smells`,
-`get_complexity_metrics`, `get_documentation_coverage`, `get_functions`, `get_prop_drilling`,
-`find_dead_code`
-
-`createIgnoreFilter` in `src/lib/glob.ts` reads exactly one file, `<scanned path>/.gitignore`.
-Git resolves ignore rules from every `.gitignore` between the repository root and the file;
-these tools do not walk in either direction, so two cases diverge from `git status`.
-
-Consider a root holding `.gitignore` (`ignored-root.ts`, `sub/ignored-by-root.ts`) and
-`sub/.gitignore` (`ignored-nested.ts`):
-
-- Scanning the root returns `keep.ts`, `sub/keep2.ts`, **and** `sub/ignored-nested.ts` — the
-  nested `.gitignore` below the scan root is never read.
-- Scanning `sub/` returns `keep2.ts` **and** `ignored-by-root.ts` — the root `.gitignore`
-  above the scan root is never read, even though `sub/.gitignore` now is.
-
-Repositories that place per-package `.gitignore` files under a monorepo root, or that are
-analyzed one subdirectory at a time, will see generated files counted as source. Passing the
-missed patterns through `ignore_patterns` is the workaround.
-
-The tokei-backed tools (`get_line_counts`, file-size checks in `check_thresholds`) are not
-affected: tokei applies full git ignore semantics, though only inside a git repository.
-
-See `docs/tools-overview.md`.
 
 ### Extension filters silently return nothing on tokei-backed tools
 

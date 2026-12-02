@@ -19,7 +19,8 @@ Scripts are in `package.json`. Pass every target file to one command (`npx vites
 - Tests shell out to the real `tokei` binary. If it is missing, the test fails; do not add a skip condition.
 - Tool tests run the real `tokei` binary and real parsers on files they write. Do not mock a success payload; wrap the real function in a spy (`vi.fn(actual.analyze)`) when a test needs call arguments.
 - Mock only to inject a fault the real tool cannot produce on demand (spawn error, timeout, oversized output). Prefer a real failure where one exists, such as `vi.stubEnv("PATH", "")` for a missing binary.
-- Recorded inputs live in `src/__fixtures__/`.
+- Recorded inputs live in `src/__fixtures__/` and `tests/fixtures/`.
+- Tests that write files get a per-test temp directory from `scratchDir()` or `scratchFiles()` in `src/testUtils/scratchDir.ts`. Vitest removes it when the test ends.
 - Follow the Testing and Adding a Tool sections of [patterns.md](./patterns.md) for layout and harness selection.
 
 ## Reference

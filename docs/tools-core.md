@@ -2,6 +2,8 @@
 
 ## get_line_counts
 
+Each file total includes embedded languages, such as fenced code in Markdown and scripts in HTML.
+
 Returns line count metrics for files in a directory tree or a single file. Uses [tokei](https://github.com/XAMPPRocky/tokei) for accurate counting.
 
 **Parameters:**

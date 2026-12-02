@@ -34,7 +34,7 @@ Define the result as a Zod schema in `src/types/` and derive its type with `z.in
 AST-based file-scanning tools generally use this handler shape after `validatePath`:
 
 1. Directory input → `findFiles({ cwd, includeHidden, ignorePatterns, extensions, maxDepth })`; file input → single-element list.
-2. Iterate that list with `walkSourceFiles({ filePaths, basePath, isDirectory, maxFiles: args.max_files })` from `src/lib/sourceFileWalker.ts` (the argument is a `SourceScan`; pass it down to helpers as one value). It yields `{ fullPath, relativePath, language, code }`. It handles language detection, the `isFileWithinSizeLimit` guard (`DEFAULT_MAX_FILE_BYTES`, 1 MB), and the read, skipping silently on each. Files that fail to parse are the caller's to skip.
+2. Iterate that list with `walkSourceFiles({ filePaths, basePath, isDirectory, maxFiles: args.max_files })` from `src/lib/sourceFileWalker.ts` (the argument is a `SourceScan`; pass it down to helpers as one value). It yields `{ fullPath, relativePath, language, grammar, code }`. It handles language detection, the `isFileWithinSizeLimit` guard (`DEFAULT_MAX_FILE_BYTES`, 1 MB), and the read, skipping silently on each. Files that fail to parse are the caller's to skip.
 3. Pass `args.max_files` to the walker rather than slicing the path list first. The walker counts files it yields. Unsupported and oversized files therefore do not spend the budget. Slicing first caused `max_files: 1` to analyze nothing when a README led the directory.
 4. Sort results and slice to `args.limit ?? DEFAULT_LIMIT` (20). Tools that accept `summary_only` return an empty details array when it is true.
 
@@ -47,9 +47,8 @@ Derive per-file counters from what the walker yields, not from `filePaths.length
 Every AST-based tool reaches the syntax tree the same way:
 
 ```typescript
-const language = detectLanguage(fullPath, code); // extension (and content for .h) → SupportedLanguage | null
-if (language === null) continue; // unsupported file: skip silently
-const tree = await parseCode(code, language); // null if the grammar fails to load
+const { code, grammar } = file; // yielded by walkSourceFiles
+const tree = await parseCode(code, grammar);
 if (tree === null) continue;
 walkNode(tree.rootNode, (node) => {
   /* match on node.type */
@@ -58,7 +57,7 @@ walkNode(tree.rootNode, (node) => {
 
 - `detectLanguage` and `parseCode` live in `src/lib/treeSitter.ts`. `detectLanguage` returns `null` for unsupported extensions. `parseCode` returns `null` when a grammar cannot load; other parser failures can throw. File-scanning callers catch those failures and skip the file.
 - `walkNode` (`src/lib/astWalker.ts`) provides the shared pre-order traversal. It calls the callback on nodes through depth 500; deeper nodes are skipped. `codeInventoryHelpers.ts` and `complexityMetricsHelpers.ts` re-export it for their own tool modules. New tools should import it from `../lib/astWalker.js` directly.
-- Grammars are lazily imported and cached per language in `src/lib/treeSitterGrammars.ts`. Adding a language means a loader there, an entry in `EXTENSION_MAP` (`treeSitter.ts`), and a member on `SupportedLanguage` (`src/types/languages.ts`).
+- Grammars are lazily imported and cached per grammar in `src/lib/treeSitterGrammars.ts`. TSX uses its own grammar and shares the TypeScript analysis language. Adding a language means a loader there, an entry in `EXTENSION_MAP` (`treeSitter.ts`), and a member on `SupportedLanguage` (`src/types/languages.ts`).
 - Node type names differ per grammar, so `node.type` matches need per-language lists. Copy the shape of `getFunctionNodeTypes` in `treeSitter.ts`. Grammar-name mismatches are the single most common source of entries in [known-bugs.md](./known-bugs.md). Check the node names against each grammar rather than assuming they carry over.
 - `getFunctions` (function locations), `getComments`, and `countImports` already wrap the walk for the three cross-cutting queries. Prefer them over a fresh traversal.
 - Function names come from `extractFunctionName` in `src/lib/functionNames.ts`. It unwraps C/C++ declarator chains and names TS/JS arrow functions from their binding. `get_functions`, `get_complexity_metrics`, and `get_prop_drilling` share it; do not add a per-tool copy.
@@ -92,4 +91,4 @@ const result = parseContent(response) as ResultType;
 
 `getToolHandler` registers the tool on a real `McpServer` with no client roots, reads its handler from the SDK's private `_registeredTools` registry, and calls it directly, so it does not validate `outputSchema`. Use `firstItem(list)` instead of `list[0]` when a test needs the first element. Cover schema conformance in `src/server.outputSchema.test.ts` and root resolution in `src/server.roots.test.ts`.
 
-Keep setup (temp dir, handler, `beforeAll`/`afterAll`) at module top level. Use a unique temp directory per test file and resolve it with `realpath`, or macOS `/private/var` vs `/var` breaks path assertions.
+Keep setup (handler, shared fixtures) at module top level. For files a test writes, call `scratchDir()` or `scratchFiles()` from `src/testUtils/scratchDir.ts`: each call returns a fresh directory that is removed when the test ends. A test that builds its own directory must resolve it with `realpath`, or macOS `/private/var` vs `/var` breaks path assertions.
