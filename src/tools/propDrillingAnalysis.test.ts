@@ -58,142 +58,57 @@ describe("aggregateParameters", () => {
     ];
 
     const result = aggregateParameters(analyses, 3);
-    expect(result.length).toBe(1); // Only userId has 4 occurrences (>= 3)
+    // Only userId has 4 occurrences (>= 3)
+    expect(result.map((p) => p.name)).toEqual(["userId"]);
 
-    const userId = result.find((p) => p.name === "userId");
-    expect(userId).toBeDefined();
+    const userId = result[0];
     expect(userId?.occurrences).toBe(4);
     expect(userId?.forwarding_evidence).toBe(3);
     expect(userId?.risk).toBe("high"); // 4 occurrences, 3/4 = 0.75 ratio
     expect(userId?.files).toHaveLength(4);
   });
 
-  it("filters below min_occurrences threshold", () => {
-    const analyses: FileParameterAnalysis[] = [
-      {
-        path: "a.ts",
-        language: "typescript",
-        parameters: [{ name: "rare", functionName: "fn1", line: 1, isForwarded: true }],
-      },
-      {
-        path: "b.ts",
-        language: "typescript",
-        parameters: [{ name: "rare", functionName: "fn2", line: 1, isForwarded: true }],
-      },
-    ];
+  it("sorts by occurrences descending", () => {
+    const analyses: FileParameterAnalysis[] = ["a", "b", "c", "d"].map((file, i) => ({
+      path: `${file}.ts`,
+      language: "typescript",
+      parameters: (i < 3 ? ["alpha", "beta"] : ["beta"]).map((name) => ({
+        name,
+        functionName: `fn${String(i)}`,
+        line: 1,
+        isForwarded: true,
+      })),
+    }));
 
-    const result = aggregateParameters(analyses, 3);
-    expect(result.length).toBe(0); // Only 2 occurrences, threshold is 3
-  });
-
-  it("assigns low risk for 3 occurrences with no forwarding", () => {
-    const analyses: FileParameterAnalysis[] = [
-      {
-        path: "a.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn1", line: 1, isForwarded: false }],
-      },
-      {
-        path: "b.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn2", line: 1, isForwarded: false }],
-      },
-      {
-        path: "c.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn3", line: 1, isForwarded: false }],
-      },
-    ];
-
-    const result = aggregateParameters(analyses, 3);
-    expect(result.length).toBe(1);
-    expect(result[0]?.risk).toBe("low");
+    // beta has 4 occurrences, alpha 3
+    expect(aggregateParameters(analyses, 3).map((p) => p.name)).toEqual(["beta", "alpha"]);
   });
 });
 
-describe("aggregateParameters - risk scoring and ordering", () => {
-  it("assigns medium risk for 3 occurrences with forwarding evidence", () => {
-    const analyses: FileParameterAnalysis[] = [
-      {
-        path: "a.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn1", line: 1, isForwarded: true }],
-      },
-      {
-        path: "b.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn2", line: 1, isForwarded: true }],
-      },
-      {
-        path: "c.ts",
-        language: "typescript",
-        parameters: [{ name: "token", functionName: "fn3", line: 1, isForwarded: false }],
-      },
-    ];
+/** Builds one single-parameter file per flag, each holding `token` forwarded or not. */
+function tokenInFiles(forwarded: boolean[]): FileParameterAnalysis[] {
+  return forwarded.map((isForwarded, i) => ({
+    path: `${String(i)}.ts`,
+    language: "typescript",
+    parameters: [{ name: "token", functionName: `fn${String(i)}`, line: 1, isForwarded }],
+  }));
+}
 
-    const result = aggregateParameters(analyses, 3);
-    expect(result.length).toBe(1);
-    expect(result[0]?.risk).toBe("medium");
-  });
-
-  it("sorts by occurrences descending", () => {
-    const analyses: FileParameterAnalysis[] = [
-      {
-        path: "a.ts",
-        language: "typescript",
-        parameters: [
-          { name: "alpha", functionName: "fn1", line: 1, isForwarded: true },
-          { name: "beta", functionName: "fn1", line: 1, isForwarded: true },
-        ],
-      },
-      {
-        path: "b.ts",
-        language: "typescript",
-        parameters: [
-          { name: "alpha", functionName: "fn2", line: 1, isForwarded: true },
-          { name: "beta", functionName: "fn2", line: 1, isForwarded: true },
-        ],
-      },
-      {
-        path: "c.ts",
-        language: "typescript",
-        parameters: [
-          { name: "alpha", functionName: "fn3", line: 1, isForwarded: true },
-          { name: "beta", functionName: "fn3", line: 1, isForwarded: true },
-        ],
-      },
-      {
-        path: "d.ts",
-        language: "typescript",
-        parameters: [{ name: "beta", functionName: "fn4", line: 1, isForwarded: true }],
-      },
-    ];
-
-    const result = aggregateParameters(analyses, 3);
-    expect(result[0]?.name).toBe("beta"); // 4 occurrences
-    expect(result[1]?.name).toBe("alpha"); // 3 occurrences
-  });
-
-  it("assigns medium risk for 2 occurrences with forwardingRatio > 0.5", () => {
-    const analyses: FileParameterAnalysis[] = [
-      {
-        path: "a.ts",
-        language: "typescript",
-        parameters: [{ name: "sessionId", functionName: "fn1", line: 1, isForwarded: true }],
-      },
-      {
-        path: "b.ts",
-        language: "typescript",
-        parameters: [{ name: "sessionId", functionName: "fn2", line: 1, isForwarded: true }],
-      },
-    ];
-
-    const result = aggregateParameters(analyses, 2);
-    expect(result.length).toBe(1);
-    // 2 occurrences, 2/2 = 1.0 ratio: too few occurrences for the ">= 3" medium
-    // path, but the "occurrences >= 2 && ratio > 0.5" alternative still applies.
-    expect(result[0]?.risk).toBe("medium");
-  });
+it.each([
+  ["drops 2 occurrences below a threshold of 3", [true, true], 3, []],
+  ["assigns low risk to 3 occurrences with no forwarding", [false, false, false], 3, ["low"]],
+  ["assigns medium risk to 3 occurrences with forwarding", [true, true, false], 3, ["medium"]],
+  // Too few occurrences for the ">= 3" medium path, but the
+  // "occurrences >= 2 && ratio > 0.5" alternative still applies.
+  [
+    "assigns medium risk to 2 occurrences with a forwarding ratio over 0.5",
+    [true, true],
+    2,
+    ["medium"],
+  ],
+])("aggregateParameters %s", (_case, forwarded, minOccurrences, risks) => {
+  const result = aggregateParameters(tokenInFiles(forwarded), minOccurrences);
+  expect(result.map((p) => p.risk)).toEqual(risks);
 });
 
 describe("analyzeFilesForParameters", () => {
@@ -244,6 +159,24 @@ describe("analyzeFilesForParameters", () => {
     expect(fileAnalyses).toHaveLength(1);
     expect(fileAnalyses[0]?.parameters).toEqual([
       { name: "item", functionName: "<anonymous>", line: 1, isForwarded: true },
+    ]);
+  });
+
+  it("analyzes generator functions", async () => {
+    await writeFile(
+      join(dir, "generators.ts"),
+      `function* pages(token: string) { yield fetchPage(token); }\nconst more = function* (cursor: string) { yield cursor; };\n`
+    );
+
+    const { fileAnalyses } = await analyzeFilesForParameters({
+      filePaths: ["generators.ts"],
+      basePath: dir,
+      isDirectory: true,
+    });
+
+    expect(fileAnalyses[0]?.parameters).toEqual([
+      { name: "token", functionName: "pages", line: 1, isForwarded: true },
+      { name: "cursor", functionName: "more", line: 2, isForwarded: false },
     ]);
   });
 

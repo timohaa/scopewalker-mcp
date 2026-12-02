@@ -44,6 +44,8 @@ export const COMMON_PARAMETER_NAMES = new Set([
 /** Function node types across supported languages. */
 const FUNCTION_TYPES = [
   "function_declaration",
+  "generator_function_declaration",
+  "generator_function",
   "function_definition",
   "method_definition",
   "method_declaration",

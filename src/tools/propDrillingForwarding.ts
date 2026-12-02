@@ -14,26 +14,55 @@ const memberFields: Record<string, string> = {
   reference_expression: "value",
   keyword_argument: "value",
   pair: "value",
+  parameter_pack_expansion: "pattern", // C++ `g(rest...)`
 };
+// TypeScript wrappers that change the static type and leave the value alone.
+const typeWrappers = ["non_null_expression", "as_expression", "satisfies_expression"];
+// `<T>x` puts the type first. TSX reads the same text as JSX, so it has no such node.
+const prefixTypeWrappers = ["type_assertion"];
+// Scopes whose bodies cannot read the locals of the function around them.
+const closedScopes: Partial<Record<SupportedLanguage, string[]>> = {
+  ruby: ["method", "singleton_method", "class", "module"],
+  c: ["field_declaration_list"],
+  cpp: ["field_declaration_list"],
+};
+// C/C++ nodes whose parameter list sits inside a declarator instead of a field.
+const declaratorFunctions = ["function_definition", "lambda_expression"];
 
 /** Ruby represents argument-free member access as a call with a receiver. */
 function rubyAccessor(n: Node): boolean {
   return n.type === "call" && !n.childForFieldName("arguments") && !n.childForFieldName("block");
 }
 
+/** Reads the operand of `&x`, in the node shape C, C++, Go or Rust gives it. */
+function addressOperand(n: Node): Node | null {
+  if (n.childForFieldName("operator")?.text !== "&") return null;
+  return n.childForFieldName(n.type === "pointer_expression" ? "argument" : "operand");
+}
+
+/** Reads the receiver of a Ruby accessor call or the local a `x:` shorthand pair passes. */
+function rubyValue(n: Node): Node | null | undefined {
+  if (rubyAccessor(n)) return n.childForFieldName("receiver");
+  // Ruby 3.1 `g(x:)` passes the local named by the key.
+  if (n.type === "pair" && !n.childForFieldName("value")) return n.childForFieldName("key");
+  return undefined;
+}
+
 /** Reads only the receiver, operand or value represented by this expression. */
 function forwardedValue(n: Node, language: SupportedLanguage): Node | null {
   if (n.type === "field_expression")
     return n.childForFieldName(language === "rust" ? "value" : "argument");
-  if (language === "ruby" && rubyAccessor(n)) return n.childForFieldName("receiver");
-  if (
-    ["pointer_expression", "unary_expression"].includes(n.type) &&
-    n.childForFieldName("operator")?.text === "&"
-  )
-    return n.childForFieldName(n.type === "pointer_expression" ? "argument" : "operand");
+  const ruby = language === "ruby" ? rubyValue(n) : undefined;
+  if (ruby !== undefined) return ruby;
+  if (["pointer_expression", "unary_expression"].includes(n.type)) return addressOperand(n);
+  if (typeWrappers.includes(n.type)) return n.firstNamedChild;
+  if (prefixTypeWrappers.includes(n.type)) return n.lastNamedChild;
   const field = memberFields[n.type];
   return field !== undefined ? n.childForFieldName(field) : null;
 }
+
+// hash_key_symbol arrives here only as the key of a Ruby `x:` shorthand pair.
+const valueNames = ["identifier", "shorthand_property_identifier", "hash_key_symbol"];
 
 /** Collects value references starting only at argument and JSX attribute positions. */
 function references(value: Node, language: SupportedLanguage): Node[] {
@@ -42,7 +71,7 @@ function references(value: Node, language: SupportedLanguage): Node[] {
   while (pending.length) {
     const n = pending.pop();
     if (!n) break;
-    if (["identifier", "shorthand_property_identifier"].includes(n.type)) found.push(n);
+    if (valueNames.includes(n.type)) found.push(n);
     else if (["object", "array", "spread_element", "parenthesized_expression"].includes(n.type)) {
       pending.push(
         ...n.namedChildren.filter((c) => n.type !== "array" || c.type === "spread_element")
@@ -62,6 +91,8 @@ function argumentValues(n: Node): Node[] {
     n.parent?.childForFieldName("arguments")?.id === n.id
   )
     return n.namedChildren;
+  // Ruby `yield(x)` hands x to the caller's block.
+  if (n.type === "argument_list" && n.parent?.type === "yield") return n.namedChildren;
   if (n.type !== "jsx_expression") return [];
   if (n.parent?.type === "jsx_attribute") return n.namedChildren;
   if (["jsx_opening_element", "jsx_self_closing_element"].includes(n.parent?.type ?? ""))
@@ -72,10 +103,10 @@ function argumentValues(n: Node): Node[] {
 /** Checks nested parameter bindings between the use and its enclosing function. */
 function captures(use: Node, owner: Node, language: SupportedLanguage): boolean {
   for (let n = use.parent; n && n.id !== owner.id; n = n.parent) {
-    if (language === "ruby" && ["method", "singleton_method", "class", "module"].includes(n.type))
-      return false;
-    if (n.childForFieldName("parameters") && extractParameterNames(n, language).includes(use.text))
-      return false;
+    if (closedScopes[language]?.includes(n.type) === true) return false;
+    const binds =
+      n.childForFieldName("parameters") !== null || declaratorFunctions.includes(n.type);
+    if (binds && extractParameterNames(n, language).includes(use.text)) return false;
   }
   return true;
 }

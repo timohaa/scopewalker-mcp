@@ -12,6 +12,12 @@ it.each([
   ["java", "constructor_declaration", "class A { A(S x,int y){g(x.user.id,y);} }", ["x", "y"]],
   ["c", "function_definition", "void f(S *x,int y){g(x->user.id,&y);}", ["x", "y"]],
   ["cpp", "function_definition", "void f(S *x,int y){g(x->user.id,&y);}", ["x", "y"]],
+  ["ruby", "method", "def f(x,y)\n yield(x)\n yield y\nend", ["x", "y"]],
+  ["ruby", "method", "def f(x,y)\n g(x:, key: 1)\nend", ["x"]],
+  ["typescript", "function_declaration", "function f(x:A,y:A){g(x!, y as B)}", ["x", "y"]],
+  ["typescript", "function_declaration", "function f(x:A,y:A){g(x satisfies B)}", ["x"]],
+  ["typescript", "function_declaration", "function f(x:A,y:A){g(<B>x, <B>y.z)}", ["x", "y"]],
+  ["cpp", "function_definition", "template<typename... T> void f(T... x,int y){g(x...);}", ["x"]],
 ] as const)("tracks forwarded values in %s", async (language, type, code, expected) => {
   const fn = (await parseCode(code, language))?.rootNode.descendantsOfType(type)[0];
   if (!fn || fn.hasError) throw Error("Invalid function fixture");
@@ -41,6 +47,11 @@ it.each([
   ["cpp", "function_definition", "void f(int x){ {auto x=2; g(x);} }"],
   ["python", "function_definition", "def f(x):\n def inner():\n  x=2\n  g(x)"],
   ["javascript", "function_declaration", "function f(x){for(const x of xs)g(x)}"],
+  ["cpp", "function_definition", "void f(int x){ auto l=[](int x){ g(x); }; }"],
+  ["cpp", "function_definition", "void f(int x){ auto l=[x=2](){ g(x); }; }"],
+  ["cpp", "function_definition", "void f(int x){ struct L { void m(int x){ g(x); } }; }"],
+  ["cpp", "function_definition", "void f(int x){ struct L { int x; void m(){ g(x); } }; }"],
+  ["rust", "function_item", "fn f(x:i32){ let c=|(x,y)| g(x); }"],
 ] as const)("excludes shadowing locals in %s", async (language, type, code) => {
   const fn = (await parseCode(code, language))?.rootNode.descendantsOfType(type)[0];
   if (!fn || fn.hasError) throw Error("Invalid shadowing fixture");
@@ -53,4 +64,12 @@ it("retains a Go parameter redeclared in a grouped short declaration", async () 
   )?.rootNode.descendantsOfType("function_declaration")[0];
   if (!fn || fn.hasError) throw Error("Invalid Go fixture");
   expect(detectForwardedParameters(fn, ["x"], "go")).toEqual(["x"]);
+});
+
+it("retains a parameter captured by a C++ lambda that takes other parameters", async () => {
+  const fn = (
+    await parseCode("void f(int x){ auto l=[&](int y){ g(x); }; }", "cpp")
+  )?.rootNode.descendantsOfType("function_definition")[0];
+  if (!fn || fn.hasError) throw Error("Invalid C++ fixture");
+  expect(detectForwardedParameters(fn, ["x"], "cpp")).toEqual(["x"]);
 });

@@ -1,6 +1,5 @@
-import type Parser from "tree-sitter";
-import { describe, expect, it } from "vitest";
-import { parseCode } from "../lib/treeSitter.js";
+import { expect, it } from "vitest";
+import { firstNodeOfType } from "../testUtils/syntaxNodes.js";
 import type { SupportedLanguage } from "../types/index.js";
 import { extractParameterNames } from "./propDrillingParamNames.js";
 
@@ -17,234 +16,209 @@ import { extractParameterNames } from "./propDrillingParamNames.js";
  * share src/lib/parameterList.ts.
  */
 
-/** Parses code and returns the first node of the given type. */
-async function nodeOfType(
-  code: string,
-  language: SupportedLanguage,
-  nodeType: string
-): Promise<Parser.SyntaxNode> {
-  const tree = await parseCode(code, language);
-  if (tree === null) throw new Error(`Failed to parse ${language}`);
+const PY = "function_definition";
+const C_FN = "function_definition";
 
-  /** Depth-first search for the first node of the target type. */
-  function find(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
-    if (node.type === nodeType) return node;
-    for (const child of node.children) {
-      const found = find(child);
-      if (found !== null) return found;
-    }
-    return null;
-  }
-
-  const result = find(tree.rootNode);
-  if (result === null) throw new Error(`No ${nodeType} in ${language} source`);
-  return result;
-}
-
-describe("extractParameterNames - Python splats and receivers", () => {
-  it("omits *args and **kwargs", async () => {
-    const fn = await nodeOfType(
-      `def m(a, *args, **kwargs):\n    pass`,
-      "python",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "python")).toEqual(["a"]);
-  });
-
-  it("omits the bare * keyword-only separator but keeps what follows", async () => {
-    const fn = await nodeOfType(`def m(a, *, b):\n    pass`, "python", "function_definition");
-    expect(extractParameterNames(fn, "python")).toEqual(["a", "b"]);
-  });
-
-  it("omits cls as the first parameter", async () => {
-    const fn = await nodeOfType(`def m(cls, a):\n    pass`, "python", "function_definition");
-    expect(extractParameterNames(fn, "python")).toEqual(["a"]);
-  });
-
-  it("keeps self when it is not the first parameter", async () => {
-    const fn = await nodeOfType(`def m(a, self):\n    pass`, "python", "function_definition");
-    expect(extractParameterNames(fn, "python")).toEqual(["a", "self"]);
-  });
-
-  it("keeps a self that follows a skipped splat", async () => {
-    // Only the very first child can be the receiver, so `self` after *args is a
-    // real parameter. Regression guard: the receiver flag must clear on skipped
-    // children too.
-    const fn = await nodeOfType(`def m(*args, self):\n    pass`, "python", "function_definition");
-    expect(extractParameterNames(fn, "python")).toEqual(["self"]);
-  });
-
-  it("ignores the bare positional-only separator (/)", async () => {
-    const fn = await nodeOfType(`def m(a, /, b):\n    pass`, "python", "function_definition");
-    expect(extractParameterNames(fn, "python")).toEqual(["a", "b"]);
-  });
-
-  it("drops typed splats since the annotation wrapper holds no direct identifier", async () => {
-    // An annotated splat (`*args: int`) parses as typed_parameter wrapping
-    // list_splat_pattern/dictionary_splat_pattern, so the identifier is nested
-    // one level deeper than pushPythonParamName's direct-child search looks.
-    const fn = await nodeOfType(
-      `def m(*args: int, **kwargs: str, x: int):\n    pass`,
-      "python",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "python")).toEqual(["x"]);
-  });
-});
-
-describe("extractParameterNames - C, C++ and Ruby", () => {
+const CASES: [string, SupportedLanguage, string, string, string[]][] = [
+  ["omits Python *args and **kwargs", "python", `def m(a, *args, **kwargs):\n    pass`, PY, ["a"]],
+  [
+    "omits the bare * separator but keeps what follows",
+    "python",
+    `def m(a, *, b):\n    pass`,
+    PY,
+    ["a", "b"],
+  ],
+  ["omits cls as the first Python parameter", "python", `def m(cls, a):\n    pass`, PY, ["a"]],
+  [
+    "keeps a Python self that is not first",
+    "python",
+    `def m(a, self):\n    pass`,
+    PY,
+    ["a", "self"],
+  ],
+  // Only the very first child can be the receiver, so `self` after *args is a
+  // real parameter. Regression guard: the receiver flag must clear on skipped
+  // children too.
+  [
+    "keeps a Python self that follows a skipped splat",
+    "python",
+    `def m(*args, self):\n    pass`,
+    PY,
+    ["self"],
+  ],
+  [
+    "ignores the bare positional-only separator (/)",
+    "python",
+    `def m(a, /, b):\n    pass`,
+    PY,
+    ["a", "b"],
+  ],
+  // An annotated splat (`*args: int`) parses as typed_parameter wrapping
+  // list_splat_pattern/dictionary_splat_pattern, so the identifier is nested
+  // one level deeper than pushPythonParamName's direct-child search looks.
+  [
+    "drops typed Python splats",
+    "python",
+    `def m(*args: int, **kwargs: str, x: int):\n    pass`,
+    PY,
+    ["x"],
+  ],
   // C/C++ nest parameter_list inside function_declarator, and one declarator per
   // level of indirection, so both the list lookup and the name lookup have to
   // recurse. These previously returned [] for every C/C++ function.
-  it("extracts C parameter names from declarators", async () => {
-    const fn = await nodeOfType(`int f(int a, char *b) { return a; }`, "c", "function_definition");
-    expect(extractParameterNames(fn, "c")).toEqual(["a", "b"]);
-  });
+  ["reads C names from declarators", "c", `int f(int a, char *b) { return a; }`, C_FN, ["a", "b"]],
+  [
+    "reads C names through nested pointer declarators",
+    "c",
+    `void g(int x, int *y, char **z) {}`,
+    C_FN,
+    ["x", "y", "z"],
+  ],
+  ["reads a C array parameter name", "c", `void h(int arr[], int n) {}`, C_FN, ["arr", "n"]],
+  [
+    "reads a C function-pointer parameter name",
+    "c",
+    `void k(void (*cb)(int), int n) {}`,
+    C_FN,
+    ["cb", "n"],
+  ],
+  [
+    "reads C++ names",
+    "cpp",
+    `int add(int left, int right) { return left + right; }`,
+    C_FN,
+    ["left", "right"],
+  ],
+  [
+    "reads C++ reference and double-pointer names",
+    "cpp",
+    `void m(const std::string &s, int **pp) {}`,
+    C_FN,
+    ["s", "pp"],
+  ],
+  // A bare `int` parameter_declaration has no `declarator` field.
+  ["skips a C parameter with no declared name", "c", `void f(int, int b) {}`, C_FN, ["b"]],
+  // `void (*)(int)` nests declarators with no identifier at the end of the chain.
+  [
+    "skips an unnamed C function-pointer parameter",
+    "c",
+    `void k(void (*)(int), int n) {}`,
+    C_FN,
+    ["n"],
+  ],
+  ["reads Ruby method parameter names", "ruby", `def m(a, b)\n  a\nend`, "method", ["a", "b"]],
+  // A method_declaration carries two parameter_list children: the receiver comes
+  // first positionally, so only the named `parameters` field separates them.
+  // This previously returned ["p"].
+  [
+    "reads a Go method's parameters, not its receiver",
+    "go",
+    `package m\nfunc (p *Point) Move(dx, dy int) {}`,
+    "method_declaration",
+    ["dx", "dy"],
+  ],
+  [
+    "reads decorated and modified TS parameters",
+    "typescript",
+    "class C { constructor(@Inject x: string, private y: number) {} }",
+    "method_definition",
+    ["x", "y"],
+  ],
+  [
+    "reads only declared C++ names",
+    "cpp",
+    "void f(int* p = defaultPtr, int* = fallback) {}",
+    C_FN,
+    ["p"],
+  ],
+  // `_` binds no identifier node at all, so the identifier scan finds nothing.
+  ["finds no name for a Rust wildcard parameter", "rust", `fn f(_: i32) {}`, "function_item", []],
+  // spread_parameter nests the name inside a variable_declarator.
+  [
+    "reads a Java varargs parameter",
+    "java",
+    `class C { void f(int... a) {} }`,
+    "method_declaration",
+    ["a"],
+  ],
+  // `Outer Outer.this` names the enclosing instance. Its qualifier is an
+  // identifier child, which used to be reported as a parameter called Outer.
+  [
+    "omits a qualified Java receiver parameter",
+    "java",
+    `class Outer { class Inner { void m(Outer Outer.this, int a) {} } }`,
+    "method_declaration",
+    ["a"],
+  ],
+  [
+    "reads a C++ variadic pack name",
+    "cpp",
+    `template<typename... Ts> void f(Ts... rest, int a) {}`,
+    C_FN,
+    ["rest", "a"],
+  ],
+  [
+    "reads every name a Rust destructured parameter binds",
+    "rust",
+    `fn f((a, b): (i32, i32), Point { x, y: z }: Point, &r: &i32, mut w: i32) {}`,
+    "function_item",
+    ["a", "b", "x", "z", "r", "w"],
+  ],
+  // The variant a pattern matches against is a path, not a binding.
+  [
+    "omits the variant a Rust parameter pattern matches",
+    "rust",
+    `fn f(Wrapper(inner): Wrapper) {}`,
+    "function_item",
+    ["inner"],
+  ],
+  [
+    "reads every name a Ruby destructured parameter binds",
+    "ruby",
+    `def f((a, (b, *c)), d)\n  a\nend`,
+    "method",
+    ["a", "b", "c", "d"],
+  ],
+  [
+    "reads the single bare arrow parameter",
+    "typescript",
+    `const f = x => x;`,
+    "arrow_function",
+    ["x"],
+  ],
+  // `#define GGML_RESTRICT __restrict` leaves the macro unexpanded, so the parser
+  // ends the declaration at it and recovers the real name in an ERROR sibling.
+  // Taking the declarator's identifier made GGML_RESTRICT the second most
+  // threaded "parameter" across llama.cpp.
+  [
+    "takes the declared C name, not an unexpanded macro",
+    "c",
+    `void alpha(float * MYRESTRICT s, const float * MYRESTRICT x) { beta(s, x); }`,
+    C_FN,
+    ["s", "x"],
+  ],
+  [
+    "reads C parameters qualified by real restrict keywords",
+    "c",
+    `void alpha(float * restrict s, const float * __restrict x) {}`,
+    C_FN,
+    ["s", "x"],
+  ],
+];
 
-  it("extracts C names through nested pointer declarators", async () => {
-    const fn = await nodeOfType(`void g(int x, int *y, char **z) {}`, "c", "function_definition");
-    expect(extractParameterNames(fn, "c")).toEqual(["x", "y", "z"]);
-  });
-
-  it("extracts C array and function-pointer parameter names", async () => {
-    const arrayFn = await nodeOfType(`void h(int arr[], int n) {}`, "c", "function_definition");
-    expect(extractParameterNames(arrayFn, "c")).toEqual(["arr", "n"]);
-
-    const cbFn = await nodeOfType(`void k(void (*cb)(int), int n) {}`, "c", "function_definition");
-    expect(extractParameterNames(cbFn, "c")).toEqual(["cb", "n"]);
-  });
-
-  it("extracts C++ parameter names", async () => {
-    const fn = await nodeOfType(
-      `int add(int left, int right) { return left + right; }`,
-      "cpp",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "cpp")).toEqual(["left", "right"]);
-  });
-
-  it("extracts C++ reference and double-pointer parameter names", async () => {
-    const fn = await nodeOfType(
-      `void m(const std::string &s, int **pp) {}`,
-      "cpp",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "cpp")).toEqual(["s", "pp"]);
-  });
-
-  it("skips a C parameter with no declared name", async () => {
-    // A bare `int` parameter_declaration has no `declarator` field, so no
-    // name is pushed for it.
-    const fn = await nodeOfType(`void f(int, int b) {}`, "c", "function_definition");
-    expect(extractParameterNames(fn, "c")).toEqual(["b"]);
-  });
-
-  it("skips an unnamed C function-pointer parameter", async () => {
-    // `void (*)(int)` nests declarators with no identifier at the end of the
-    // chain, so the last declarator is not an identifier and no name is pushed.
-    const fn = await nodeOfType(`void k(void (*)(int), int n) {}`, "c", "function_definition");
-    expect(extractParameterNames(fn, "c")).toEqual(["n"]);
-  });
-
-  it("extracts Ruby method parameter names", async () => {
-    const fn = await nodeOfType(`def m(a, b)\n  a\nend`, "ruby", "method");
-    expect(extractParameterNames(fn, "ruby")).toEqual(["a", "b"]);
-  });
+it.each(CASES)("extractParameterNames %s", async (_case, language, code, nodeType, expected) => {
+  const fn = await firstNodeOfType(code, language, nodeType);
+  expect(extractParameterNames(fn, language)).toEqual(expected);
 });
 
-describe("extractParameterNames - Go receiver disambiguation", () => {
-  it("extracts a Go method's parameters, not its receiver", async () => {
-    // A method_declaration carries two parameter_list children: the receiver
-    // comes first positionally, so only the named `parameters` field separates
-    // them. This previously returned ["p"].
-    const fn = await nodeOfType(
-      `package m\nfunc (p *Point) Move(dx, dy int) {}`,
-      "go",
-      "method_declaration"
+it.each(["javascript", "typescript"] as const)(
+  "extractParameterNames reads nested bindings and defaults in %s",
+  async (language) => {
+    const fn = await firstNodeOfType(
+      "function f({ a: { b = other }, ...rest } = {}, [c = other, ...tail]) {}",
+      language,
+      "function_declaration"
     );
-    expect(extractParameterNames(fn, "go")).toEqual(["dx", "dy"]);
-  });
-
-  it("still extracts a Go free function's parameters", async () => {
-    const fn = await nodeOfType(`package m\nfunc Free(a, b int) {}`, "go", "function_declaration");
-    expect(extractParameterNames(fn, "go")).toEqual(["a", "b"]);
-  });
-});
-
-describe("extractParameterNames - destructuring edge shapes", () => {
-  it.each(["javascript", "typescript"] as const)(
-    "reads nested bindings and defaults in %s",
-    async (language) => {
-      const fn = await nodeOfType(
-        "function f({ a: { b = other }, ...rest } = {}, [c = other, ...tail]) {}",
-        language,
-        "function_declaration"
-      );
-      expect(extractParameterNames(fn, language)).toEqual(["b", "rest", "c", "tail"]);
-    }
-  );
-  it("reads decorated and modified parameters", async () => {
-    const fn = await nodeOfType(
-      "class C { constructor(@Inject x: string, private y: number) {} }",
-      "typescript",
-      "method_definition"
-    );
-    expect(extractParameterNames(fn, "typescript")).toEqual(["x", "y"]);
-  });
-  it("reads only declared C++ names", async () => {
-    const fn = await nodeOfType(
-      "void f(int* p = defaultPtr, int* = fallback) {}",
-      "cpp",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "cpp")).toEqual(["p"]);
-  });
-});
-
-describe("extractParameterNames - unnamed/unmapped grammar nodes", () => {
-  it("finds no name for a Rust wildcard parameter", async () => {
-    // `_` binds no identifier node at all, so extractFirstIdentifierChild's
-    // scan finds nothing and pushFirstIdentifierChild pushes nothing.
-    const fn = await nodeOfType(`fn f(_: i32) {}`, "rust", "function_item");
-    expect(extractParameterNames(fn, "rust")).toEqual([]);
-  });
-
-  it("finds no name for a Java varargs parameter", async () => {
-    // spread_parameter has no entry in PARAM_NODE_EXTRACTORS, so it falls back
-    // to pushFirstIdentifierChild, whose direct-child scan misses the
-    // identifier nested inside the variable_declarator.
-    const fn = await nodeOfType(`class C { void f(int... a) {} }`, "java", "method_declaration");
-    expect(extractParameterNames(fn, "java")).toEqual([]);
-  });
-});
-
-describe("extractParameterNames - no parameter list", () => {
-  it("reads the single bare arrow parameter", async () => {
-    const fn = await nodeOfType(`const f = x => x;`, "typescript", "arrow_function");
-    expect(extractParameterNames(fn, "typescript")).toEqual(["x"]);
-  });
-});
-
-describe("extractParameterNames - macro qualifiers in C parameters", () => {
-  it("takes the declared name, not an unexpanded macro", async () => {
-    // `#define GGML_RESTRICT __restrict` leaves the macro unexpanded, so the
-    // parser ends the declaration at it and recovers the real name in an ERROR
-    // sibling. Taking the declarator's identifier made GGML_RESTRICT the second
-    // most threaded "parameter" across llama.cpp.
-    const fn = await nodeOfType(
-      `void alpha(float * MYRESTRICT s, const float * MYRESTRICT x) { beta(s, x); }`,
-      "c",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "c")).toEqual(["s", "x"]);
-  });
-
-  it("still reads parameters qualified by real restrict keywords", async () => {
-    const fn = await nodeOfType(
-      `void alpha(float * restrict s, const float * __restrict x) {}`,
-      "c",
-      "function_definition"
-    );
-    expect(extractParameterNames(fn, "c")).toEqual(["s", "x"]);
-  });
-});
+    expect(extractParameterNames(fn, language)).toEqual(["b", "rest", "c", "tail"]);
+  }
+);

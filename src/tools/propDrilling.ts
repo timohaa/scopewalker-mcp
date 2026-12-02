@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { propDrillingResultSchema } from "../types/index.js";
 import type {
   PropDrillingResult,
@@ -83,16 +83,7 @@ export function registerPropDrillingTool(server: McpServer, context: ToolContext
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      const filePaths = isDirectory
-        ? await findFiles({
-            cwd: resolvedPath,
-            allowedRoot: pathValidation.allowedRoot,
-            includeHidden: args.include_hidden,
-            ignorePatterns: args.ignore_patterns,
-            extensions: args.extensions,
-            maxDepth: args.max_depth,
-          })
-        : [resolvedPath];
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const { fileAnalyses, totalParamsScanned } = await analyzeFilesForParameters({
         filePaths,

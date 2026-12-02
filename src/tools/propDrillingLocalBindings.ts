@@ -1,86 +1,58 @@
 import type Parser from "tree-sitter";
 import { walkSubtree } from "../lib/astWalker.js";
-import { declaratorChain } from "../lib/functionNames.js";
 import type { SupportedLanguage } from "../types/index.js";
+import { BLOCK_BINDING_SITES, type BindingSite } from "./propDrillingBindingSites.js";
+import { nonlocalNames, pythonBindingSite, pythonScope } from "./propDrillingPythonBindings.js";
+
 type Node = Parser.SyntaxNode;
 interface Binding {
   name: string;
   scope: Node;
   from: number;
+  to: number;
 }
 
-/** Finds the block or function that owns a new local binding. */
-function enclosing(node: Node, types: readonly string[]): Node | null {
-  for (let n = node.parent; n; n = n.parent) if (types.includes(n.type)) return n;
-  return null;
+const NAME_TYPES = ["identifier", "shorthand_field_identifier"];
+
+/** Reads the binding site a node introduces, if the language declares names there. */
+function bindingSite(n: Node, body: Node, language: SupportedLanguage): BindingSite | null {
+  if (language === "python") return pythonBindingSite(n, body.parent);
+  const site = BLOCK_BINDING_SITES[language]?.[n.type]?.(n) ?? null;
+  // Go's `:=` at the top of the function reuses the parameter instead of shadowing it.
+  if (language === "go" && site?.scope?.id === body.id) return null;
+  return site;
 }
 
-/** Reads the name a C/C++ declarator declares, looking through an initializer. */
-function declaredCName(d: Node): Node[] {
-  const declarator = d.type === "init_declarator" ? (d.childForFieldName("declarator") ?? d) : d;
-  const name = declaratorChain(declarator).at(-1);
-  return name ? [name] : [];
-}
-
-/** Reads identifiers on the declaration side of a local binding. */
-function localNames(node: Node): Node[] {
-  switch (node.type) {
-    case "let_declaration":
-      return node.childrenForFieldName("pattern");
-    case "short_var_declaration":
-      return node.childForFieldName("left")?.namedChildren ?? [];
-    case "var_spec":
-    case "const_spec":
-      return node.childrenForFieldName("name");
-    case "assignment":
-      return node.childrenForFieldName("left");
-    case "declaration":
-      return node.childrenForFieldName("declarator").flatMap(declaredCName);
-    default:
-      return [];
-  }
-}
-
-/** Locates the new binding's scope, excluding redeclarations of a parameter. */
-function shadowScope(n: Node, body: Node, language: SupportedLanguage): Node | null {
-  const scope = enclosing(
-    n,
-    language === "python"
-      ? ["function_definition", "lambda"]
-      : ["block", "compound_statement", "for_statement", "if_statement"]
-  );
-  if (!scope || (language === "python" && scope.id === body.parent?.id)) return null;
-  if (language === "go" && scope.id === body.id) return null;
-  return scope;
-}
-
-/** Indexes block locals and Python function locals with their visibility start. */
+/** Indexes the local names declared inside a function body with the range each one covers. */
 export function localBindings(body: Node, language: SupportedLanguage): Binding[] {
   const result: Binding[] = [];
+  const released = new Set<string>();
   walkSubtree(body, (n) => {
-    if (n.type === "assignment" && language !== "python") return true;
-    const names = localNames(n).filter((id) => id.type === "identifier");
-    if (!names.length) return true;
-    const scope = shadowScope(n, body, language);
-    if (!scope) return true;
-    for (const id of names)
+    for (const id of nonlocalNames(n)) released.add(`${String(pythonScope(n)?.id)}:${id.text}`);
+    const site = bindingSite(n, body, language);
+    const scope = site?.scope;
+    if (!site || !scope) return true;
+    for (const id of site.names.filter((name) => NAME_TYPES.includes(name.type)))
       result.push({
         name: id.text,
         scope,
-        from: language === "python" ? scope.startIndex : n.endIndex,
+        from: site.from ?? n.endIndex,
+        to: site.to ?? scope.endIndex,
       });
     return true;
   });
-  return result;
+  return result.filter((b) => !released.has(`${String(b.scope.id)}:${b.name}`));
+}
+
+/** A class attribute is visible in the class body only, not in the methods nested in it. */
+function reaches(binding: Binding, use: Node): boolean {
+  return binding.scope.type !== "class_definition" || pythonScope(use)?.id === binding.scope.id;
 }
 
 /** Tests whether a reference falls inside a same-named local's lifetime. */
 export function isHidden(use: Node, bindings: Binding[]): boolean {
   return bindings.some(
     (b) =>
-      b.name === use.text &&
-      use.startIndex >= b.from &&
-      use.endIndex <= b.scope.endIndex &&
-      use.startIndex >= b.scope.startIndex
+      b.name === use.text && use.startIndex >= b.from && use.endIndex <= b.to && reaches(b, use)
   );
 }
