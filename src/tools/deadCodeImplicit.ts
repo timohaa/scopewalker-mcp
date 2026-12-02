@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import { declaredFunction } from "../lib/functionNames.js";
 import type { SupportedLanguage } from "../types/index.js";
+import { declaringBody } from "./codeInventoryMembers.js";
 
 /** Java constructor forms, which repeat the type's name without referring to it. */
 export const JAVA_CONSTRUCTOR_TYPES = new Set([
@@ -19,6 +20,36 @@ export function cppLifecycleName(node: Parser.SyntaxNode): Parser.SyntaxNode | n
   while (body?.type === "template_declaration") body = body.parent;
   if (body?.type !== "field_declaration_list") return null;
   return body.parent?.childForFieldName("name")?.text === name.text ? name : null;
+}
+
+// The node types that implement each kind of TypeScript overload signature.
+const TS_OVERLOAD_IMPLEMENTATIONS = new Map([
+  ["function_signature", ["function_declaration", "generator_function_declaration"]],
+  ["method_signature", ["method_definition"]],
+]);
+
+/**
+ * Identifies the name of a TypeScript overload signature whose implementation
+ * shares its body.
+ *
+ * The name repeats the implementation's declaration, so it is no reference. A
+ * signature with no implementation beside it keeps its name counted, which can
+ * only keep a symbol alive.
+ */
+export function tsOverloadName(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
+  const implementations = TS_OVERLOAD_IMPLEMENTATIONS.get(node.type);
+  const name = node.childForFieldName("name");
+  if (!implementations || !name) return null;
+  const implemented = declaringBody(node)?.children.some((sibling) => {
+    const declaration =
+      sibling.type === "export_statement" ? sibling.childForFieldName("declaration") : sibling;
+    return (
+      declaration !== null &&
+      implementations.includes(declaration.type) &&
+      declaration.childForFieldName("name")?.text === name.text
+    );
+  });
+  return implemented === true ? name : null;
 }
 
 /** Recognizes a C++ constructor, destructor, operator or conversion operator. */

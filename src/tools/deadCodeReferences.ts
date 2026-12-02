@@ -1,7 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeCandidate, DeadCodeItem, SupportedLanguage } from "../types/index.js";
 import { readRetroactiveMarks } from "./codeInventoryMemberVisibility.js";
-import { cppLifecycleName, JAVA_CONSTRUCTOR_TYPES } from "./deadCodeImplicit.js";
+import { cppLifecycleName, JAVA_CONSTRUCTOR_TYPES, tsOverloadName } from "./deadCodeImplicit.js";
 
 // Matches an identifier in any grammar: Unicode letters plus the `_`/`$` that
 // JS, PHP-style and Go generated names use. Applied to raw leaf text, so it also
@@ -59,6 +59,19 @@ function hasVisibilityMarks(node: Parser.SyntaxNode): boolean {
   return owner !== null && ["class", "singleton_class", "module", "program"].includes(owner.type);
 }
 
+/** Finds the name a declaration repeats without referring to the symbol it names. */
+function repeatedName(
+  node: Parser.SyntaxNode,
+  language: SupportedLanguage
+): Parser.SyntaxNode | null {
+  if (language === "cpp") return cppLifecycleName(node);
+  if (language === "typescript") return tsOverloadName(node);
+  if (language === "java" && JAVA_CONSTRUCTOR_TYPES.has(node.type)) {
+    return node.childForFieldName("name");
+  }
+  return null;
+}
+
 /** Omits names repeated by declarations while visiting their executable children. */
 function referenceChildren(
   node: Parser.SyntaxNode,
@@ -67,12 +80,7 @@ function referenceChildren(
   if (language === "ruby" && hasVisibilityMarks(node)) {
     return node.children.filter((child) => child.type !== "simple_symbol");
   }
-  const name =
-    language === "cpp"
-      ? cppLifecycleName(node)
-      : language === "java" && JAVA_CONSTRUCTOR_TYPES.has(node.type)
-        ? node.childForFieldName("name")
-        : null;
+  const name = repeatedName(node, language);
   return name ? node.children.filter((child) => child.id !== name.id) : node.children;
 }
 

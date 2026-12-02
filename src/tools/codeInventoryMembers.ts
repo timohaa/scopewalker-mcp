@@ -123,7 +123,7 @@ const FUNCTION_DECLARATION_TYPES = [
 ];
 
 /** Finds the body a TypeScript function is declared in, beneath `export` and `declare`. */
-function declaringBody(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
+export function declaringBody(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
   let body = node.parent;
   while (body && ["ambient_declaration", "export_statement"].includes(body.type)) {
     body = body.parent;
