@@ -25,13 +25,16 @@ const DECLARATOR_TYPES = [
 // A declarator names its function differently by context: free functions use
 // `identifier`, in-class members `field_identifier`, out-of-line definitions
 // `qualified_identifier` (`Widget::resize`), and C++ special members
-// `destructor_name` (`~Widget`) or `operator_name` (`operator=`).
+// `destructor_name` (`~Widget`) or `operator_name` (`operator=`). An explicit
+// specialization (`template<> void foo<int>()`) uses `template_function`, and its
+// name keeps the arguments that tell it apart from the primary template.
 const DECLARATOR_NAME_TYPES = [
   "identifier",
   "field_identifier",
   "qualified_identifier",
   "destructor_name",
   "operator_name",
+  "template_function",
 ];
 
 // Anonymous function forms that take their name from whatever binds them.
@@ -44,31 +47,36 @@ const ASSIGNED_NAME_TYPES = ["arrow_function", "function_expression", "generator
  * the empty check keeps an empty string out of the results.
  */
 function extractDeclaratorName(node: Parser.SyntaxNode): string | null {
-  const chain = declaratorChain(node);
-  const name = chain.at(-1);
-  if (name) {
-    const conversion = conversionOperatorName(name);
-    if (conversion !== null) return conversion;
-  }
-  return name !== undefined && DECLARATOR_NAME_TYPES.includes(name.type) && name.text !== ""
-    ? name.text
-    : null;
+  const name = declaratorChain(node).at(-1);
+  if (name === undefined) return null;
+  const conversion = conversionOperator(name);
+  if (conversion !== null) return conversion.text;
+  return DECLARATOR_NAME_TYPES.includes(name.type) && name.text !== "" ? name.text : null;
 }
 
-/** Keeps the conversion target and any class qualification before the function parameters. */
-function conversionOperatorName(name: Parser.SyntaxNode): string | null {
+/**
+ * Reads a conversion operator (`operator bool() const`, `W::operator T&()`).
+ *
+ * Its `operator_cast` node holds the parameter list too, so no node spans the
+ * name alone: the text keeps the target type and any class qualification, and
+ * stops before the parameters.
+ */
+function conversionOperator(
+  name: Parser.SyntaxNode
+): { fn: Parser.SyntaxNode; text: string } | null {
   let operator: Parser.SyntaxNode | null = name;
   while (operator?.type === "qualified_identifier") operator = operator.childForFieldName("name");
   if (operator?.type !== "operator_cast") return null;
-  let declarator = operator.childForFieldName("declarator");
-  while (declarator && declarator.type !== "abstract_function_declarator") {
-    declarator =
-      declarator.childForFieldName("declarator") ??
-      declarator.namedChildren.find((child) => child.type.endsWith("_declarator")) ??
+  let fn = operator.childForFieldName("declarator");
+  while (fn && fn.type !== "abstract_function_declarator") {
+    fn =
+      fn.childForFieldName("declarator") ??
+      fn.namedChildren.find((child) => child.type.endsWith("_declarator")) ??
       null;
   }
-  const parameters = declarator?.childForFieldName("parameters");
-  return parameters ? name.text.slice(0, parameters.startIndex - name.startIndex).trimEnd() : null;
+  const parameters = fn?.childForFieldName("parameters");
+  if (!fn || !parameters) return null;
+  return { fn, text: name.text.slice(0, parameters.startIndex - name.startIndex).trimEnd() };
 }
 
 /** Follows declarator fields and transparent wrappers towards the declared name. */
@@ -158,17 +166,25 @@ export function extractFunctionName(node: Parser.SyntaxNode): string | null {
   return ASSIGNED_NAME_TYPES.includes(node.type) ? extractAssignedName(node) : null;
 }
 
-/** Finds the declared name and its parameter-owning function declarator. */
+/**
+ * Finds the declared name and its parameter-owning function declarator.
+ *
+ * `text` is the name to display. It differs from `name.text` for a conversion
+ * operator, whose `fn` is an `abstract_function_declarator` inside the name node.
+ */
 export function declaredFunction(
   node: Parser.SyntaxNode
-): { name: Parser.SyntaxNode; fn: Parser.SyntaxNode } | null {
+): { name: Parser.SyntaxNode; fn: Parser.SyntaxNode; text: string } | null {
   const root = node.childForFieldName("declarator");
   if (!root) return null;
   const chain = declaratorChain(root);
   const name = chain.pop();
-  if (!name || !DECLARATOR_NAME_TYPES.includes(name.type) || !name.text) return null;
+  if (!name) return null;
+  const conversion = conversionOperator(name);
+  if (conversion) return { name, ...conversion };
+  if (!DECLARATOR_NAME_TYPES.includes(name.type) || !name.text) return null;
   const fn = chain.findLast(
     (part) => !["parenthesized_declarator", "attributed_declarator"].includes(part.type)
   );
-  return fn?.type === "function_declarator" ? { name, fn } : null;
+  return fn?.type === "function_declarator" ? { name, fn, text: name.text } : null;
 }
