@@ -115,22 +115,95 @@ typedef struct { int w; } Size;
     expect(names(result)).toEqual([]);
     expect(result.summary.total_symbols).toBe(1);
   });
+});
 
+// `typedef struct { ... } *Handle;` defines a record that only the alias can name.
+describe("documentationCoverage - anonymous C records behind a pointer or array typedef", () => {
   it("names the typedef after its plain declarator, not a pointer alias listed first", async () => {
     const result = await scan("alias.c", "typedef struct { int x; } *NodePtr, Node;\n");
     expect(names(result)).toEqual(["Node"]);
   });
+
+  it.each(["wrapped.c", "wrapped.cpp"])(
+    "counts each record under its alias in %s",
+    async (file) => {
+      const result = await scan(
+        file,
+        `typedef struct { int x; } *Handle;
+
+typedef struct { int x; } Row[4];
+
+typedef union { int i; float f; } *const Slot;
+
+typedef enum { RED, GREEN } (*Palette)[2];
+
+typedef struct { int x; } **Deep, *Shallow;
+`
+      );
+      expect(result.undocumented_items.map((item) => [item.name, item.type, item.line])).toEqual([
+        ["Handle", "class", 1],
+        ["Row", "class", 3],
+        ["Slot", "class", 5],
+        ["Palette", "class", 7],
+        ["Deep", "class", 9],
+      ]);
+      expect(result.summary.total_symbols).toBe(5);
+    }
+  );
+
+  it("credits a Doxygen comment above the typedef or trailing its last line", async () => {
+    const result = await scan(
+      "documented.c",
+      `/** A handle. */
+typedef struct { int x; } *Handle;
+
+/// A row.
+typedef struct {
+  int x;
+} Row[4];
+
+typedef struct { int x; } *Cursor; ///< A cursor.
+typedef struct { int y; } *Bare;
+
+typedef struct {
+  int x;
+} Grid[2][2]; /**< A grid. */
+`
+    );
+    expect(names(result)).toEqual(["Bare"]);
+    expect(result.coverage).toMatchObject({ documented: 4, undocumented: 1 });
+  });
+
+  it("does not count function-pointer typedefs or typedefs of named and non-record types", async () => {
+    const result = await scan(
+      "uncounted.c",
+      `typedef struct { int x; } (*Factory)(void);
+
+typedef struct { int x; } *(*Maker)(int);
+
+typedef struct { int x; } (*Table[4])(void);
+
+typedef int (*Callback)(int);
+
+typedef struct Impl *Opaque;
+
+typedef int *IntPtr;
+
+typedef int Matrix[3][3];
+`
+    );
+    expect(names(result)).toEqual([]);
+    expect(result.summary.total_symbols).toBe(0);
+  });
 });
 
 describe("documentationCoverage - anonymous C records without a type name", () => {
-  it("does not count a variable's record, an anonymous member or a pointer-only typedef", async () => {
+  it("does not count a variable's record or an anonymous member", async () => {
     const result = await scan(
       "anonymous.c",
       `struct { int x; } origin;
 
 enum { LIMIT = 4 };
-
-typedef struct { int x; } *Handle;
 
 /** Outer. */
 struct Outer {
