@@ -24,6 +24,8 @@ const NODE_TYPE_MAP: Partial<Record<string, InventoryItem["type"]>> = {
   record_declaration: "class",
   generator_function_declaration: "function",
   function_declaration: "function",
+  // A TypeScript `declare function`, or an overload signature of a function.
+  function_signature: "function",
   function_definition: "function",
   function_item: "function",
   arrow_function: "function",

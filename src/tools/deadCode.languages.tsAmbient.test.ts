@@ -26,6 +26,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-ts-ambient-"));
   await mkdir(join(dir, "abstract"), { recursive: true });
   await mkdir(join(dir, "dts"), { recursive: true });
+  await mkdir(join(dir, "functions"), { recursive: true });
 
   await writeFile(
     join(dir, "abstract", "shape.ts"),
@@ -47,6 +48,33 @@ export class Circle extends Shape {
 
 abstract class OrphanBase {
   run(): void {}
+}
+`
+  );
+
+  await writeFile(
+    join(dir, "functions", "ambient.ts"),
+    `export const marker = 1;
+
+declare function providedElsewhere(): void;
+declare function providedTwice(): void;
+declare function providedTwice(flag: boolean): void;
+export declare function sharedGlobal(): void;
+`
+  );
+
+  await writeFile(
+    join(dir, "functions", "overloads.ts"),
+    `function pick(input: string): void;
+function pick(input: number): void;
+function pick(input: unknown): void {
+  void input;
+}
+
+export function shown(value: string): string;
+export function shown(value: number): string;
+export function shown(value: unknown): string {
+  return String(value);
 }
 `
   );
@@ -91,6 +119,25 @@ describe("find_dead_code - TypeScript abstract classes", () => {
     expect(result.dead_code).toContainEqual(
       expect.objectContaining({ name: "OrphanBase", type: "class" })
     );
+  });
+});
+
+describe("find_dead_code - TypeScript ambient and overloaded functions", () => {
+  it("does not report an unreferenced ambient function in a .ts file", async () => {
+    const result = await scan(join(dir, "functions"));
+    const findings = [...result.dead_code, ...result.unreferenced_exports];
+
+    expect(result.summary.scan_complete).toBe(true);
+    expect(findings.filter((item) => item.file === "ambient.ts")).toEqual([
+      { file: "ambient.ts", line: 1, type: "constant", name: "marker" },
+    ]);
+  });
+
+  it("does not report the overload signatures of an unreferenced function", async () => {
+    const findings = await findingsOf(join(dir, "functions"));
+    const lines = findings.filter((item) => item.file === "overloads.ts").map((item) => item.line);
+
+    expect(lines.filter((line) => [1, 2, 7, 8].includes(line))).toEqual([]);
   });
 });
 
