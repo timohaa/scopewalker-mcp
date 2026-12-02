@@ -8,9 +8,20 @@ export interface ToolContext {
   getClientRoots(): Promise<string[] | undefined>;
 }
 
-/** Converts root URIs to paths. The SDK rejects any roots/list result whose URIs are not file://. */
+/**
+ * Converts root URIs to paths, dropping any that name no local path. The SDK
+ * rejects a roots/list result whose URIs are not file://, but still accepts
+ * remote hosts and encoded separators that have no local equivalent.
+ */
 function toLocalPaths(roots: { uri: string }[]): string[] | undefined {
-  const paths = roots.map((root) => fileURLToPath(root.uri));
+  const paths: string[] = [];
+  for (const { uri } of roots) {
+    try {
+      paths.push(fileURLToPath(uri));
+    } catch (error) {
+      console.error(`Ignoring unusable entry ${uri} in client roots:`, error);
+    }
+  }
   return paths.length > 0 ? paths : undefined;
 }
 

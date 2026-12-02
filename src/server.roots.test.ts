@@ -100,7 +100,7 @@ describe("client roots", () => {
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining("client roots"), expect.any(Error));
   });
 
-  it("recovers from an invalid URI in a roots update", async () => {
+  it("keeps the valid roots when an update adds an invalid URI", async () => {
     const roots = { current: [pathToFileURL(rootA).href] };
     const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
     client = await connectWithRoots(roots, (uri) => uri);
@@ -108,7 +108,8 @@ describe("client roots", () => {
 
     roots.current.push("file:///foo%2Fbar");
     await client.sendRootsListChanged();
-    expect(await errorCodeFor(client, process.cwd())).toBeUndefined();
+    expect(await errorCodeFor(client, rootA)).toBeUndefined();
+    expect(await errorCodeFor(client, process.cwd())).toBe("PERMISSION_DENIED");
     expect(stderr).toHaveBeenCalledTimes(1);
 
     roots.current = [pathToFileURL(rootB).href];
