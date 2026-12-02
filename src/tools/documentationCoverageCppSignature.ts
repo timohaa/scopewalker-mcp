@@ -107,3 +107,22 @@ export function cSignature(node: Parser.SyntaxNode): string {
     ) ?? [];
   return JSON.stringify(parts.flatMap((child) => typeTokens(child)));
 }
+
+/**
+ * Identifies one function among those that share a name and parameter types:
+ * the parameter types, plus the text around the name and parameter list with
+ * whitespace removed. That text holds the template parameters and return type,
+ * which alone separate `enable_if` overloads. A function declared twice has the
+ * same text both times. C functions get their parameter types here too, so C++
+ * overloads in a header parsed as C stay apart.
+ */
+export function cFunctionVariant(node: Parser.SyntaxNode): string {
+  const fn = declaredFunction(node)?.fn ?? null;
+  const parameters = fn?.childForFieldName("parameters") ?? null;
+  if (fn === null || parameters === null) return "";
+  let outer = node;
+  while (outer.parent?.type === "template_declaration") outer = outer.parent;
+  const before = outer.text.slice(0, fn.startIndex - outer.startIndex);
+  const after = fn.text.slice(parameters.endIndex - fn.startIndex);
+  return `${cSignature(node)}${before} ${after}`.replace(/\s+/g, "");
+}

@@ -8,7 +8,7 @@ import type {
 } from "../types/index.js";
 import { findDocAbove, hasTrailingDoc } from "./documentationCoverageAdjacency.js";
 import { cSymbolKey, cVisibility, type CVisibility } from "./documentationCoverageCppScope.js";
-import { cSignature } from "./documentationCoverageCppSignature.js";
+import { cFunctionVariant, cSignature } from "./documentationCoverageCppSignature.js";
 import { isCFamily, hasPythonDocstring } from "./documentationCoverageLanguageUtils.js";
 import { getDocumentableNode } from "./documentationCoverageNodeDetection.js";
 
@@ -36,7 +36,12 @@ export interface DocSymbol {
   /** C/C++ only: joins a header declaration with its definition in another file. */
   key: string | null;
   visibility: CVisibility;
+  /** C++ only: the parameter types, which a declaration shares with its definition. */
   signature: string;
+  /** C/C++ only: tells apart functions that share a name and a signature. */
+  variant: string;
+  /** True for a function with a body. */
+  definition: boolean;
 }
 
 /** Result of analyzing a single file's documentation coverage. */
@@ -84,6 +89,8 @@ export function analyzeFileDocumentation(options: FileAnalysisOptions): FileAnal
       key: cFamily ? cSymbolKey(node, name, type === "class") : null,
       visibility: cFamily ? cVisibility(node) : "external",
       signature: language === "cpp" ? cSignature(node) : "",
+      variant: cFamily ? cFunctionVariant(node) : "",
+      definition: node.type === "function_definition",
     });
   });
 

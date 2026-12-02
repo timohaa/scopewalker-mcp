@@ -93,3 +93,127 @@ int A::at(double position) { return 0; }
     expect(reported(result)).toEqual([["api.hpp", "total", 1]]);
   });
 });
+
+// Two declarations, or two definitions, that differ in their text around the
+// parameter list are different functions, not one function declared twice.
+describe("documentationCoverage - same-signature C++ functions in one file", () => {
+  it("counts functions that differ only in return type or template parameters", async () => {
+    const result = await scan({
+      "sfinae.hpp": `template <typename T> std::enable_if_t<A<T>, int> pick(T value);
+template <typename T> std::enable_if_t<!A<T>, int> pick(T value);
+
+template <typename T, std::enable_if_t<A<T>, int> = 0> void put(T value) {}
+template <typename T, std::enable_if_t<!A<T>, int> = 0> void put(T value) {}
+
+template <typename T> auto tail(T value) -> std::enable_if_t<A<T>, int>;
+template <typename T> auto tail(T value) -> std::enable_if_t<!A<T>, int>;
+`,
+    });
+    expect(reported(result)).toEqual([
+      ["sfinae.hpp", "pick", 1],
+      ["sfinae.hpp", "pick", 2],
+      ["sfinae.hpp", "put", 4],
+      ["sfinae.hpp", "put", 5],
+      ["sfinae.hpp", "tail", 7],
+      ["sfinae.hpp", "tail", 8],
+    ]);
+  });
+
+  it("pairs each of two such declarations with its definition", async () => {
+    const result = await scan({
+      "pairs.cpp": `template <typename T> std::enable_if_t<A<T>, int> pick(T value);
+template <typename T> std::enable_if_t<!A<T>, int> pick(T value);
+
+template <typename T> std::enable_if_t<A<T>, int> pick(T value) { return 1; }
+template <typename T> std::enable_if_t<!A<T>, int> pick(T value) { return 2; }
+`,
+    });
+    expect(reported(result)).toEqual([
+      ["pairs.cpp", "pick", 1],
+      ["pairs.cpp", "pick", 2],
+    ]);
+  });
+
+  it("counts a member of a class template once with its out-of-line definition", async () => {
+    const result = await scan({
+      "box.hpp": `/// Box.
+template <typename T> struct Box {
+  int size();
+};
+
+template <typename T> int Box<T>::size() { return 0; }
+`,
+    });
+    expect(reported(result)).toEqual([["box.hpp", "size", 3]]);
+    expect(result.summary.total_symbols).toBe(2);
+  });
+
+  it("counts a prototype repeated in one file once, as it does across two files", async () => {
+    const result = await scan({
+      "one.cpp": "int total(int count);\nint total(int n);\n",
+      "two.hpp": "int sum(int count);\n",
+      "two.cpp": "int sum(int n);\n",
+      "c.c": "int add(int count);\nint add(int n);\n",
+    });
+    expect(reported(result)).toEqual([
+      ["c.c", "add", 1],
+      ["one.cpp", "total", 1],
+      ["two.hpp", "sum", 1],
+    ]);
+  });
+
+  it("counts a definition repeated under a preprocessor branch once", async () => {
+    const result = await scan({
+      "branch.cpp": `#ifdef FAST
+int total(int count) { return count; }
+#else
+int total(int count) { return count + 1; }
+#endif
+`,
+    });
+    expect(reported(result)).toEqual([["branch.cpp", "total", 2]]);
+  });
+
+  it("credits every same-signature function when one of them has a comment", async () => {
+    const result = await scan({
+      "mixed.cpp": `/// Picks.
+template <typename T> std::enable_if_t<A<T>, int> pick(T value);
+
+template <typename T> std::enable_if_t<A<T>, int> pick(T value) { return 1; }
+template <typename T> std::enable_if_t<!A<T>, int> pick(T value) { return 2; }
+`,
+    });
+    expect(reported(result)).toEqual([]);
+    expect(result.coverage).toMatchObject({ documented: 2, undocumented: 0 });
+  });
+});
+
+// A \`.h\` file is parsed as C, where functions have no overload signature.
+describe("documentationCoverage - C++ overloads in a header parsed as C", () => {
+  it("counts each overload declared or defined in the header", async () => {
+    const result = await scan({
+      "api.h": `void draw(int size);
+void draw(double size);
+void draw(int width, int height);
+
+inline int area(int side) { return side * side; }
+inline int area(int width, int height) { return width * height; }
+`,
+    });
+    expect(reported(result).map(([, name, line]) => [name, line])).toEqual([
+      ["draw", 1],
+      ["draw", 2],
+      ["draw", 3],
+      ["area", 5],
+      ["area", 6],
+    ]);
+  });
+
+  it("counts a C prototype once with a definition that spells its parameters differently", async () => {
+    const result = await scan({
+      "legacy.c": "int run();\n\nint run(int count) { return count; }\n",
+      "static.c": "static int helper();\n\nint helper(int count) { return count; }\n",
+    });
+    expect(reported(result)).toEqual([["legacy.c", "run", 1]]);
+  });
+});

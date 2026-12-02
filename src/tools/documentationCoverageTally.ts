@@ -30,20 +30,35 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
   return groups;
 }
 
+/** Keeps the first copy of each variant, so a function declared twice counts once. */
+function distinctVariants(copies: DocSymbol[]): DocSymbol[] {
+  return [...groupBy(copies, (symbol) => symbol.variant).values()].flatMap((same) =>
+    same.slice(0, 1)
+  );
+}
+
 /**
- * Keeps the first copy of each overload in one file. A declaration and its
- * definition there share a signature (`int size();` in the class, `int A::size()`
- * below it), so they are one symbol. C has no overloads and no signatures, which
- * leaves one copy per name. Records are not functions and all stay.
+ * Keeps one copy of each function in one file. Copies with one signature are
+ * one overload: a declaration and its definition (`int size();` in the class,
+ * `int A::size()` below it) are one symbol. Two declarations, or two
+ * definitions, whose variants differ are separate functions, so the overload
+ * counts as many symbols as the larger of the two sets and reports that set.
+ * The first copy's set wins a tie. C has no signatures, which pairs every
+ * declaration of a name with its definitions. Records are not functions and
+ * all stay.
  */
 function distinctOverloads(copies: DocSymbol[]): DocSymbol[] {
-  const seen = new Set<string>();
-  return copies.filter((symbol) => {
-    if (symbol.item.type === "class") return true;
-    if (seen.has(symbol.signature)) return false;
-    seen.add(symbol.signature);
-    return true;
-  });
+  const functions = copies.filter((symbol) => symbol.item.type !== "class");
+  const kept = new Set<DocSymbol>();
+  for (const overload of groupBy(functions, (symbol) => symbol.signature).values()) {
+    const declared = distinctVariants(overload.filter((symbol) => !symbol.definition));
+    const defined = distinctVariants(overload.filter((symbol) => symbol.definition));
+    const definedFirst = overload[0]?.definition === true;
+    const reportsDefined =
+      defined.length > declared.length || (defined.length === declared.length && definedFirst);
+    for (const symbol of reportsDefined ? defined : declared) kept.add(symbol);
+  }
+  return copies.filter((symbol) => symbol.item.type === "class" || kept.has(symbol));
 }
 
 /**
@@ -101,8 +116,8 @@ function visibleCopies(copies: DocSymbol[]): DocSymbol[] {
  * A declaration and its definition count once, in one file or across a header
  * and its `.cpp`, and are documented when either has a doc comment. Overloads
  * share a key, so a group counts as many symbols as the file with the most
- * overloads holds, all documented when any copy is. That leans toward missing an undocumented overload, never toward a false
- * report. Only visible copies contribute.
+ * overloads holds, all documented when any copy is. That leans toward missing an
+ * undocumented overload, never toward a false report. Only visible copies contribute.
  */
 function countMergedSymbols(symbols: DocSymbol[]): Map<DocSymbol, Counted> {
   const counted = new Map<DocSymbol, Counted>();
