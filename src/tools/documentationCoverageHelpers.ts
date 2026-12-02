@@ -6,12 +6,7 @@
 export type { DocumentableNode } from "./documentationCoverageNodeDetection.js";
 export { getDocumentableNode, extractName } from "./documentationCoverageNodeDetection.js";
 
-export {
-  JSDOC_LANGUAGES,
-  isDocComment,
-  isDocCommentText,
-  isAnyComment,
-} from "./documentationCoverageLanguageUtils.js";
+export { JSDOC_LANGUAGES, isDocCommentText } from "./documentationCoverageLanguageUtils.js";
 
 export type {
   CoverageConfig,

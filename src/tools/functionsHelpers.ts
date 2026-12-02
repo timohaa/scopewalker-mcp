@@ -1,7 +1,6 @@
-import { walkSourceFiles, type SourceFile, type SourceScan } from "../lib/sourceFileWalker.js";
-import { detectLanguage, getComments, getFunctions } from "../lib/treeSitter.js";
+import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
+import { getComments, getFunctions } from "../lib/treeSitter.js";
 import type {
-  SupportedLanguage,
   FileFunctionCount,
   FileFunctionLineCount,
   FunctionCountsResult,
@@ -10,24 +9,13 @@ import type {
 } from "../types/index.js";
 import { calculateFunctionLineStats } from "./functionLineCountsHelpers.js";
 
-/**
- * Re-detects the language now that the source has been read.
- *
- * walkSourceFiles goes by extension alone, which maps every `.h` to C and so
- * reports the `class` keyword as a function in a C++ header.
- */
-function resolveLanguage({ fullPath, language, code }: SourceFile): SupportedLanguage {
-  return detectLanguage(fullPath, code) ?? language;
-}
-
 /** Parses each file path and extracts function names and counts. */
 export async function analyzeFilesForCounts(scan: SourceScan): Promise<FileFunctionCount[]> {
   const results: FileFunctionCount[] = [];
 
   for await (const file of walkSourceFiles(scan)) {
-    const { relativePath, code } = file;
-    const language = resolveLanguage(file);
-    const functionLocations = await getFunctions(code, language);
+    const { relativePath, code, grammar, language } = file;
+    const functionLocations = await getFunctions(code, grammar);
 
     const functions: FunctionInfo[] = functionLocations.map((fn) => ({
       name: fn.name,
@@ -53,12 +41,11 @@ export async function analyzeFilesForLines(
   const results: FileFunctionLineCount[] = [];
 
   for await (const file of walkSourceFiles(scan)) {
-    const { relativePath, code } = file;
-    const language = resolveLanguage(file);
+    const { relativePath, code, grammar, language } = file;
     const lines = code.split("\n");
     const [functionLocations, comments] = await Promise.all([
-      getFunctions(code, language),
-      getComments(code, language),
+      getFunctions(code, grammar),
+      getComments(code, grammar),
     ]);
 
     const functions: FunctionLineInfo[] = [];

@@ -47,12 +47,15 @@ function isStaticFreeFunction(node: Parser.SyntaxNode): boolean {
   return isStatic && !isInsideRecordBody(node);
 }
 
-/**
- * True when a C/C++ symbol is not part of any public API: a private member, a
- * `static` free function, or anything in an anonymous namespace.
- */
-export function isHiddenCSymbol(node: Parser.SyntaxNode): boolean {
-  return isStaticFreeFunction(node) || isInAnonymousNamespace(node) || isPrivateMember(node);
+/** Visibility evidence available at a C/C++ declaration or definition. */
+export type CVisibility = "anonymous" | "static" | "private" | "visibleMember" | "external";
+
+/** Records where access or internal linkage is declared. */
+export function cVisibility(node: Parser.SyntaxNode): CVisibility {
+  if (isInAnonymousNamespace(node)) return "anonymous";
+  if (isStaticFreeFunction(node)) return "static";
+  if (isPrivateMember(node)) return "private";
+  return isInsideRecordBody(node) ? "visibleMember" : "external";
 }
 
 /**

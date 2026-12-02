@@ -163,9 +163,12 @@ describe("hasDocumentation - sibling and lookback scanning", () => {
     expect(await isDocumented(code, "python", "function_definition")).toBe(true);
   });
 
+  it("keeps a Python class docstring from documenting its first method", async () => {
+    const code = `class Holder:\n    """Holds things."""\n    def bare_method(self): pass`;
+    expect(await isDocumented(code, "python", "function_definition")).toBe(false);
+  });
+
   it("does not accept a Python # comment as documentation", async () => {
-    // Deliberate: isDocComment requires a docstring for Python, matching the
-    // language convention. A leading # comment is not documentation.
     const code = `# Builds it.\ndef build():\n    pass`;
     expect(await isDocumented(code, "python", "function_definition")).toBe(false);
   });
@@ -179,4 +182,25 @@ describe("hasDocumentation - sibling and lookback scanning", () => {
     const code = `/// Builds it.\nfn build() {}`;
     expect(await isDocumented(code, "rust", "function_item")).toBe(true);
   });
+});
+
+it.each([
+  ['("one" r"two")', true],
+  ['b"one" b"two"', false],
+  ['"one" f"two"', false],
+  ['"one" + "two"', false],
+])("classifies Python docstring %s", async (expr, expected) => {
+  expect(await isDocumented("def example():\n    " + expr, "python", "function_definition")).toBe(
+    expected
+  );
+});
+it("recognizes C++ function declarators through attributes and pointer returns", async () => {
+  expect(
+    Object.keys(
+      await documentablesOf(
+        "int f [[deprecated]] (int); int (*factory(double))(int); int (*callback)(int);",
+        "cpp"
+      )
+    )
+  ).toEqual(["f", "factory"]);
 });

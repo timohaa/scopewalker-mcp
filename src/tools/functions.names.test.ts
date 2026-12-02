@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ let testDir: string;
 const handler = getToolHandler(registerFunctionsTool, "get_functions");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-func-names-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-func-names-test-"));
 });
 
 afterAll(async () => {
@@ -106,4 +105,13 @@ static struct Foo *make(void) { return 0; }
 
     expect(names).toEqual(["make"]);
   });
+});
+
+it("names conversion operators with their target and enclosing scope", async () => {
+  expect(
+    await namesIn(
+      "conversions.cpp",
+      "namespace N { struct X { operator bool() const { return true; } operator const T*() { return p; } operator T&(); }; } N::X::operator T&() noexcept { return t; }"
+    )
+  ).toEqual(["operator bool", "operator const T*", "N::X::operator T&"]);
 });

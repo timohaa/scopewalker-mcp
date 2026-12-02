@@ -12,9 +12,7 @@ describe("documentationCoverageHelpers barrel", () => {
 
   it("re-exports language utilities", () => {
     expect(helpers.JSDOC_LANGUAGES).toBe(languageUtils.JSDOC_LANGUAGES);
-    expect(helpers.isDocComment).toBe(languageUtils.isDocComment);
     expect(helpers.isDocCommentText).toBe(languageUtils.isDocCommentText);
-    expect(helpers.isAnyComment).toBe(languageUtils.isAnyComment);
   });
 
   it("re-exports coverage analysis helpers", () => {

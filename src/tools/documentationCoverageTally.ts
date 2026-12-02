@@ -48,6 +48,36 @@ function reportedCopies(group: DocSymbol[]): DocSymbol[] {
   return best;
 }
 
+/** Removes file-local declarations and definitions which inherit their linkage. */
+function externallyVisibleFileCopies(file: DocSymbol[]): DocSymbol[] {
+  const local = new Set(file.filter((s) => s.visibility === "static").map((s) => s.signature));
+  // A member of an anonymous-namespace record may be defined outside the namespace.
+  const anonymousMember = file.some(
+    (s) => s.visibility === "anonymous" && s.item.type === "method"
+  );
+  return file.filter((s) => {
+    if (s.visibility === "anonymous" || local.has(s.signature)) return false;
+    return !(anonymousMember && s.visibility === "external" && s.item.name.includes("::"));
+  });
+}
+
+/** Resolves member access before overloads share coverage. */
+function visibleCopies(copies: DocSymbol[]): DocSymbol[] {
+  const candidates = [...groupBy(copies, (symbol) => symbol.item.path).values()].flatMap(
+    externallyVisibleFileCopies
+  );
+  const members = candidates.filter((s) => s.visibility === "visibleMember");
+  const privateMembers = candidates.filter((s) => s.visibility === "private");
+  if (privateMembers.length === 0) return candidates;
+  const visible = new Set(members.map((s) => s.signature));
+  const hidden = new Set(privateMembers.map((s) => s.signature));
+  return candidates.filter(
+    (s) =>
+      s.visibility === "visibleMember" ||
+      (s.visibility === "external" && visible.has(s.signature) && !hidden.has(s.signature))
+  );
+}
+
 /**
  * Decides how each C/C++ symbol is counted once its group is merged.
  *
@@ -55,14 +85,15 @@ function reportedCopies(group: DocSymbol[]): DocSymbol[] {
  * when either has a doc comment. Overloads share a key, so a group counts as
  * many symbols as its largest single-file copy, all documented when any copy
  * is. That leans toward missing an undocumented overload, never toward a false
- * report. A group with any private or file-local copy is left out entirely.
+ * report. Only visible copies contribute.
  */
 function countMergedSymbols(symbols: DocSymbol[]): Map<DocSymbol, Counted> {
   const counted = new Map<DocSymbol, Counted>();
   const keyed = symbols.filter((symbol) => symbol.key !== null);
 
-  for (const group of groupBy(keyed, (symbol) => symbol.key ?? "").values()) {
-    if (group.some((symbol) => symbol.hidden)) continue;
+  for (const copies of groupBy(keyed, (symbol) => symbol.key ?? "").values()) {
+    const group = visibleCopies(copies);
+    if (group.length === 0) continue;
     const documented = group.some((symbol) => symbol.documented);
     const lines = Math.max(...group.map((symbol) => symbol.item.lines ?? 1));
     for (const symbol of reportedCopies(group)) counted.set(symbol, { documented, lines });

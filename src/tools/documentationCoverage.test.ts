@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Parser from "tree-sitter";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type * as TreeSitterModule from "../lib/treeSitter.js";
+import { scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { DocumentationCoverageResult, SupportedLanguage } from "../types/index.js";
 import { registerDocumentationCoverageTool } from "./documentationCoverage.js";
@@ -29,8 +30,7 @@ let testDir: string;
 const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-doc-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-test-"));
 
   // TypeScript file with JSDoc
   await writeFile(
@@ -147,8 +147,7 @@ describe("documentationCoverage tool - arrow functions", () => {
   );
 
   beforeAll(async () => {
-    arrowDir = join(tmpdir(), `scopewalker-doc-arrow-test-${String(Date.now())}`);
-    await mkdir(arrowDir, { recursive: true });
+    arrowDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-arrow-test-"));
   });
 
   afterAll(async () => {
@@ -204,8 +203,7 @@ describe("documentationCoverage tool - TS decorators", () => {
   );
 
   beforeAll(async () => {
-    decoratorDir = join(tmpdir(), `scopewalker-doc-decorator-test-${String(Date.now())}`);
-    await mkdir(decoratorDir, { recursive: true });
+    decoratorDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-decorator-test-"));
 
     await writeFile(
       join(decoratorDir, "decorated.ts"),
@@ -241,8 +239,7 @@ describe("documentationCoverage tool - non-doc block comments", () => {
   );
 
   beforeAll(async () => {
-    blockDir = join(tmpdir(), `scopewalker-doc-block-test-${String(Date.now())}`);
-    await mkdir(blockDir, { recursive: true });
+    blockDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-block-test-"));
 
     await writeFile(
       join(blockDir, "eslint.ts"),
@@ -269,16 +266,15 @@ export function log(x: string) {
 
 describe("documentationCoverage tool - resilience", () => {
   it("skips a file that throws during parsing and still reports the rest", async () => {
-    await writeFile(
-      join(testDir, "boom.ts"),
-      `// BOOM\nexport function shouldBeSkipped(): void {}\n`
-    );
+    const dir = await scratchFiles({
+      "boom.ts": `// BOOM\nexport function shouldBeSkipped(): void {}\n`,
+      "documented.ts": "/** Kept. */\nexport function kept(): void {}\n",
+    });
 
-    const response = await handler({ path: testDir });
+    const response = await handler({ path: dir });
     expect(response.isError).toBeFalsy();
 
     const result = parseContent(response) as DocumentationCoverageResult;
-    expect(result.by_file.some((file) => file.path.endsWith("boom.ts"))).toBe(false);
-    expect(result.by_file.some((file) => file.path.endsWith("documented.ts"))).toBe(true);
+    expect(result.by_file.map((file) => file.path)).toEqual(["documented.ts"]);
   });
 });

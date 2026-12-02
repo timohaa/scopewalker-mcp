@@ -18,17 +18,21 @@ export function hasPythonDocstring(node: Parser.SyntaxNode): boolean {
   const block = node.children.find((child) => child.type === "block");
   if (!block) return false;
 
-  const firstStatement = block.namedChildren[0];
+  const firstStatement = block.namedChildren.find((child) => !isCommentNode(child));
   if (firstStatement?.type !== "expression_statement") {
     return false;
   }
 
-  const stringNode = firstStatement.namedChildren[0];
-  if (stringNode?.type !== "string") {
-    return false;
+  let value = firstStatement.firstNamedChild;
+  while (value?.type === "parenthesized_expression") {
+    value = value.namedChildren.find((child) => !isCommentNode(child)) ?? null;
   }
-
-  return true;
+  if (!value) return false;
+  const literals =
+    value.type === "concatenated_string"
+      ? value.namedChildren.filter((child) => !isCommentNode(child))
+      : [value];
+  return literals.every((child) => child.type === "string" && !/^[a-z]*[bft]/i.test(child.text));
 }
 
 /**
@@ -37,7 +41,7 @@ export function hasPythonDocstring(node: Parser.SyntaxNode): boolean {
  * they sit inside, never the next item.
  */
 function isRustDocComment(text: string): boolean {
-  return text.startsWith("///") || text.startsWith("/**");
+  return /^\/\/\/(?!\/)|^\/\*\*(?![*/])/.test(text);
 }
 
 /** True for C and C++, which share Doxygen comments and declarator syntax. */
@@ -64,39 +68,12 @@ function isCFamilyDocComment(text: string): boolean {
   return C_FAMILY_DOC_OPENERS.some((opener) => text.startsWith(opener));
 }
 
-/** Checks if a line starts a doc comment based on language conventions. */
-export function isDocComment(line: string, language: SupportedLanguage): boolean {
-  if (isCFamily(language)) return isCFamilyDocComment(line);
-  if (JSDOC_LANGUAGES.includes(language)) {
-    // Require the JSDoc opener; plain /* ... */ block comments (e.g. eslint-disable)
-    // are not documentation. Continuation lines (*, */) are handled by the caller
-    // scanning upward through comment lines to the opening line.
-    return line.startsWith("/**");
-  }
-  if (language === "python") return line.startsWith('"""') || line.startsWith("'''");
-  if (language === "rust") return isRustDocComment(line);
-  if (language === "go") return line.startsWith("//");
-  if (language === "ruby") return line.startsWith("#");
-  return line.startsWith("/**") || line.startsWith("///");
-}
-
-/** Checks if comment text represents a doc comment (for AST comment nodes). */
+/** Classifies a complete comment using the language's documentation syntax. */
 export function isDocCommentText(text: string, language: SupportedLanguage): boolean {
+  if (text === "/**/") return false;
   if (isCFamily(language)) return isCFamilyDocComment(text);
-  if (JSDOC_LANGUAGES.includes(language)) return text.startsWith("/**");
-  if (language === "python") return text.startsWith('"""') || text.startsWith("'''");
   if (language === "rust") return isRustDocComment(text);
-  return text.startsWith("/**");
-}
-
-/** Returns true if line starts with any comment syntax. */
-export function isAnyComment(line: string): boolean {
-  return (
-    line.startsWith("//") ||
-    line.startsWith("#") ||
-    line.startsWith("*") ||
-    line.startsWith("/*") ||
-    line.startsWith('"""') ||
-    line.startsWith("'''")
-  );
+  if (language === "go") return text.startsWith("//") || text.startsWith("/*");
+  if (language === "ruby") return text.startsWith("#");
+  return JSDOC_LANGUAGES.includes(language) && text.startsWith("/**");
 }

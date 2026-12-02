@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -24,8 +24,7 @@ async function scan(
 }
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-doc-cpp-scope-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-cpp-scope-"));
 });
 
 afterAll(async () => {
@@ -170,4 +169,56 @@ double scale(double x) { return x; }
     expect(result.summary.total_symbols).toBe(2);
     expect(result.undocumented_items.map((item) => item.path)).toEqual(["api.hpp", "api.hpp"]);
   });
+});
+
+describe("documentationCoverage - unrelated hidden symbols", () => {
+  it.each([
+    ["other.c", "static void init(void);\n/// Internal.\nvoid init(void) {\n}"],
+    ["other.cpp", "namespace {\n/// Internal.\nvoid init() {\n}\n}"],
+  ])("keeps a header declaration beside %s", async (path, source) => {
+    const files = { "api.h": "int init(void);", [path]: source };
+    const result = await scan(path, files);
+    expect(result.undocumented_items).toEqual([
+      { path: "api.h", name: "init", type: "function", line: 1, lines: 1 },
+    ]);
+    expect(result.by_file).toEqual([
+      { path: "api.h", documented: 0, undocumented: 1, percentage: 0 },
+    ]);
+    expect(result.summary.total_symbols).toBe(1);
+    expect((await scan(path, files, { min_lines: 2 })).summary.total_symbols).toBe(0);
+  });
+
+  it.each([false, true])(
+    "shares only visible overload documentation (public docs %s)",
+    async (doc) => {
+      const result = await scan(String(doc), {
+        "w.hpp":
+          "/// Widget.\nstruct W {\n void render(int = 1) const &;\n void render(double);\nprivate:\n void render(int) &&;\n};",
+        "w.cpp":
+          "/// Internal.\nvoid W::render(int n) && {}\nvoid W::render(double x) {}\n" +
+          (doc ? "/// Public.\n" : "") +
+          "void W::render(int value) const & {}",
+      });
+      expect(result.summary.total_symbols).toBe(3);
+      expect(result.undocumented_items.map((i) => [i.path, i.line])).toEqual(
+        doc
+          ? []
+          : [
+              ["w.hpp", 3],
+              ["w.hpp", 4],
+            ]
+      );
+    }
+  );
+});
+
+it("retains explicit public overloads when a definition uses an unresolved alias", async () => {
+  const result = await scan("alias", {
+    "w.hpp":
+      "using Count = int;\n/// Widget.\nstruct W {\n void render(Count);\nprivate:\n void render(double);\n};",
+    "w.cpp": "/// Definition.\nvoid W::render(int x) {}",
+  });
+  expect(result.undocumented_items).toEqual([
+    { path: "w.hpp", name: "render", type: "method", line: 4, lines: 1 },
+  ]);
 });

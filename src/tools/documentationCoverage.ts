@@ -68,6 +68,7 @@ export function registerDocumentationCoverageTool(server: McpServer, context: To
       const filePaths = isDirectory
         ? await findFiles({
             cwd: resolvedPath,
+            allowedRoot: pathValidation.allowedRoot,
             includeHidden: args.include_hidden,
             ignorePatterns: args.ignore_patterns,
             extensions: args.extensions,
@@ -116,9 +117,9 @@ async function analyzeCoverage(scan: SourceScan, minLines: number): Promise<Cove
   const symbols: DocSymbol[] = [];
   let filesScanned = 0;
 
-  for await (const { relativePath, language, code } of walkSourceFiles(scan)) {
+  for await (const { relativePath, language, grammar, code } of walkSourceFiles(scan)) {
     try {
-      const tree = await parseCode(code, language);
+      const tree = await parseCode(code, grammar);
       if (!tree) continue;
       filesScanned++;
 

@@ -28,7 +28,7 @@ const RECORD_BODY_OWNERS: Record<string, string[] | undefined> = {
   // C/C++
   field_declaration_list: ["struct_specifier", "class_specifier", "union_specifier"],
   // Rust
-  declaration_list: ["trait_item"],
+  declaration_list: ["trait_item", "impl_item"],
 };
 
 /** Nodes that end the search: below one of these the code is a body, not a member list. */

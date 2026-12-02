@@ -7,13 +7,9 @@ import type {
   UndocumentedItem,
 } from "../types/index.js";
 import { findDocAbove, hasTrailingDoc } from "./documentationCoverageAdjacency.js";
-import { cSymbolKey, isHiddenCSymbol } from "./documentationCoverageCppScope.js";
-import {
-  isDocComment,
-  isAnyComment,
-  isCFamily,
-  hasPythonDocstring,
-} from "./documentationCoverageLanguageUtils.js";
+import { cSymbolKey, cVisibility, type CVisibility } from "./documentationCoverageCppScope.js";
+import { cSignature } from "./documentationCoverageCppSignature.js";
+import { isCFamily, hasPythonDocstring } from "./documentationCoverageLanguageUtils.js";
 import { getDocumentableNode } from "./documentationCoverageNodeDetection.js";
 
 /** Configuration for building documentation coverage result. */
@@ -39,8 +35,8 @@ export interface DocSymbol {
   documented: boolean;
   /** C/C++ only: joins a header declaration with its definition in another file. */
   key: string | null;
-  /** C/C++ only: outside any public API, so its whole group is left out. */
-  hidden: boolean;
+  visibility: CVisibility;
+  signature: string;
 }
 
 /** Result of analyzing a single file's documentation coverage. */
@@ -48,48 +44,16 @@ export interface FileAnalysis {
   symbols: DocSymbol[];
 }
 
-/**
- * How many lines above a declaration the fallback scans for a doc comment.
- * Must span a multi-line comment block written as consecutive single-line comments.
- */
-const MAX_LOOKBACK_LINES = 30;
-
-/**
- * Fallback for grammars whose comment nodes this tool does not classify: reads
- * the comment block ending on the line directly above the declaration. A blank
- * line or a line of code ends the block, so a remark about the previous
- * declaration cannot document this one.
- */
-function hasDocInPrecedingLines(
-  anchorRow: number,
-  lines: string[],
-  lang: SupportedLanguage
-): boolean {
-  for (let i = anchorRow - 1; i >= 0 && i >= anchorRow - MAX_LOOKBACK_LINES; i--) {
-    const line = lines[i]?.trim() ?? "";
-    if (line === "") return false;
-    if (isDocComment(line, lang)) return true;
-    if (!isAnyComment(line)) return false;
-  }
-  return false;
-}
-
-/**
- * Checks AST docstrings, C/C++ trailing member comments, and the comment block
- * directly above the declaration, then falls back to the preceding source lines.
- */
+/** Checks the documentation attached to this declaration. */
 export function hasDocumentation(
   node: Parser.SyntaxNode,
   lines: string[],
   language: SupportedLanguage
 ): boolean {
-  if (language === "python" && hasPythonDocstring(node)) return true;
+  if (language === "python") return hasPythonDocstring(node);
   if (hasTrailingDoc(node, language)) return true;
 
-  const { documented, anchorRow } = findDocAbove(node, lines, language);
-  if (documented) return true;
-
-  return hasDocInPrecedingLines(anchorRow, lines, language);
+  return findDocAbove(node, lines, language);
 }
 
 /** Options for analyzing documentation coverage of a single file. */
@@ -118,7 +82,8 @@ export function analyzeFileDocumentation(options: FileAnalysisOptions): FileAnal
       item: { path: filePath, name, type, line: node.startPosition.row + 1, lines: lineCount },
       documented: hasDocumentation(node, lines, language),
       key: cFamily ? cSymbolKey(node, name, type === "class") : null,
-      hidden: cFamily && isHiddenCSymbol(node),
+      visibility: cFamily ? cVisibility(node) : "external",
+      signature: language === "cpp" ? cSignature(node) : "",
     });
   });
 

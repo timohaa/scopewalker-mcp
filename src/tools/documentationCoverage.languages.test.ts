@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -11,8 +11,7 @@ describe("documentationCoverage tool - C headers", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-c-test-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-c-test-"));
 
     // C header file with JSDoc-style documentation
     await writeFile(
@@ -90,29 +89,21 @@ describe("documentationCoverage tool - Python", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-py-test-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-py-test-"));
 
     await writeFile(
       join(testDir, "sample.py"),
-      `"""Module docstring."""
+      `class Holder:
+    """Holds things."""
+    def bare_method(self): pass
 
-def documented_func(name: str) -> str:
-    """Returns a greeting."""
-    return f"Hello, {name}"
+def documented():
+    '''Own documentation.'''
+def bare_function(): pass
 
-def undocumented_func(x: int) -> int:
-    return x * 2
-
-class DocumentedClass:
-    """A documented class."""
-
-    def documented_method(self) -> None:
-        """Does something."""
-        pass
-
-    def undocumented_method(self) -> None:
-        pass
+value = """multiline
+"""
+def after_string(): pass
 `
     );
   });
@@ -125,8 +116,12 @@ class DocumentedClass:
     const response = await handler({ path: testDir });
     const result = parseContent(response) as DocumentationCoverageResult;
 
-    expect(result.coverage.documented).toBe(3); // documented_func, DocumentedClass, documented_method
-    expect(result.coverage.undocumented).toBe(2); // undocumented_func, undocumented_method
+    expect(result.coverage).toEqual({ documented: 2, undocumented: 3, percentage: 40 });
+    expect(result.undocumented_items.map((item) => item.name).sort()).toEqual([
+      "after_string",
+      "bare_function",
+      "bare_method",
+    ]);
   });
 });
 
@@ -135,8 +130,7 @@ describe("documentationCoverage tool - Rust", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-rs-test-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-rs-test-"));
 
     await writeFile(
       join(testDir, "sample.rs"),
@@ -175,8 +169,7 @@ describe("documentationCoverage tool - Go", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-go-test-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-go-test-"));
 
     await writeFile(
       join(testDir, "sample.go"),

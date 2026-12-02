@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ let testDir: string;
 const handler = getToolHandler(registerFunctionsTool, "get_functions");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-arrow-names-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-arrow-names-test-"));
 });
 
 afterAll(async () => {
@@ -81,4 +80,13 @@ const wrapped = wrap(() => {});
 
     expect(names).toEqual(["<anonymous>"]);
   });
+});
+
+it.each(["js", "ts"])("names class field initializers in %s", async (ext) => {
+  expect(
+    await namesIn(
+      "fields." + ext,
+      "class C { pub = () => 1; #priv = () => 2; cb = wrap(() => 3); fn = function inner() {}; }"
+    )
+  ).toEqual(["pub", "#priv", "<anonymous>", "inner"]);
 });

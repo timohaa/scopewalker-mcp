@@ -88,6 +88,7 @@ export function registerFunctionsTool(server: McpServer, context: ToolContext): 
       if (isDirectory) {
         filePaths = await findFiles({
           cwd: resolvedPath,
+          allowedRoot: pathValidation.allowedRoot,
           includeHidden: args.include_hidden,
           ignorePatterns: args.ignore_patterns,
           extensions: args.extensions,

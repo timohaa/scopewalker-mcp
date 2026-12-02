@@ -1,5 +1,5 @@
 import type Parser from "tree-sitter";
-import { DECLARATOR_NAME_TYPES } from "../lib/functionNames.js";
+import { declaredFunction } from "../lib/functionNames.js";
 import { isInsideRecordBody } from "./documentationCoverageClassification.js";
 
 export interface DocumentableNode {
@@ -165,6 +165,12 @@ export function getDocumentableNode(node: Parser.SyntaxNode): DocumentableNode |
   if (node.type === "arrow_function") {
     return getNamedArrowFunction(node);
   }
+  if (
+    node.type === "function_expression" &&
+    node.parent?.type === "public_field_definition" &&
+    node.parent.childForFieldName("value")?.id === node.id
+  )
+    return null;
   if (isExemptCppDeclaration(node)) return null;
 
   const type = getDocumentableType(node);
@@ -194,42 +200,9 @@ function getNamedArrowFunction(node: Parser.SyntaxNode): DocumentableNode | null
   return { name, type: "function", lineCount };
 }
 
-// Declarators that wrap a function's declarator without changing what it
-// declares: `T *f()`, `T &f()`, and `T f [[nodiscard]] ()`.
-const C_DECLARATOR_WRAPPERS = [
-  "pointer_declarator",
-  "reference_declarator",
-  "attributed_declarator",
-];
-
-/**
- * Finds the function_declarator a C/C++ declaration declares, or null.
- * A parenthesized declarator (`void (*fp)(int)`) declares a function pointer
- * variable, so the walk stops there instead of naming the variable.
- */
-function findFunctionDeclarator(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
-  let current = node.childForFieldName("declarator");
-  while (current !== null) {
-    if (current.type === "function_declarator") return current;
-    if (!C_DECLARATOR_WRAPPERS.includes(current.type)) return null;
-    current =
-      current.childForFieldName("declarator") ??
-      current.namedChildren.find((child) => child.type.endsWith("declarator")) ??
-      null;
-  }
-  return null;
-}
-
-/** Reads the name a C/C++ function declarator declares, or null for anything else. */
-function getCFunctionName(node: Parser.SyntaxNode): string | null {
-  const name = findFunctionDeclarator(node)?.childForFieldName("declarator");
-  if (!name || !DECLARATOR_NAME_TYPES.includes(name.type) || name.text === "") return null;
-  return name.text;
-}
-
 /** Checks if a C/C++ declaration node declares a function (i.e., is a prototype). */
 function hasFunctionDeclarator(node: Parser.SyntaxNode): boolean {
-  return getCFunctionName(node) !== null;
+  return declaredFunction(node) !== null;
 }
 
 // C/C++ node types whose name lives inside a declarator rather than a direct child.
@@ -249,7 +222,7 @@ export function extractName(node: Parser.SyntaxNode): string | null {
   // keeps the identifier scan below from naming a function after its return type
   // (`Point make()`). Python's function_definition has no declarator.
   if (C_DECLARATOR_HOLDERS.includes(node.type) && node.childForFieldName("declarator")) {
-    return getCFunctionName(node);
+    return declaredFunction(node)?.name.text ?? null;
   }
 
   for (const child of node.children) {

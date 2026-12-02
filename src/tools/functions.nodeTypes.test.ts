@@ -1,17 +1,18 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { parseCode } from "../lib/treeSitter.js";
 import { firstItem, getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { FunctionCountsResult } from "../types/index.js";
+import { collectFunctions } from "./complexityMetricsFunctions.js";
 import { registerFunctionsTool } from "./functions.js";
 
 let testDir: string;
 const handler = getToolHandler(registerFunctionsTool, "get_functions");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-func-nodetypes-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-func-nodetypes-test-"));
 });
 
 afterAll(async () => {
@@ -80,4 +81,19 @@ const generatorExpression = function* (): Generator<number> { yield 6; };
 
     expect(functions).toEqual([{ name: "ids", line: 1 }]);
   });
+});
+
+it("counts a written compact record constructor once in both analyses", async () => {
+  const code =
+    "record R(int x) {\n R { if (x < 0) throw new IllegalArgumentException(); }\n int twice() { return x * 2; }\n}\nrecord S(int x) {}";
+  const expected = [
+    { name: "R", line: 2 },
+    { name: "twice", line: 3 },
+  ];
+  expect(await functionsIn("R.java", code)).toEqual(expected);
+  const tree = await parseCode(code, "java");
+  if (!tree) throw new Error("Java grammar unavailable");
+  expect(collectFunctions(tree.rootNode, "java").map(({ name, line }) => ({ name, line }))).toEqual(
+    expected
+  );
 });

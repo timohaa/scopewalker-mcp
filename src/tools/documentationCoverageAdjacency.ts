@@ -34,13 +34,6 @@ const PREFIX_SIBLINGS = new Set(["decorator", "attribute_item"]);
 /** Rust states documentation in an attribute as `#[doc = "..."]`. */
 const RUST_DOC_ATTRIBUTE = /^#\s*\[\s*doc\s*=/;
 
-/** Where a declaration starts and whether an adjacent doc comment was found. */
-export interface DocLookup {
-  documented: boolean;
-  /** First row of the declaration, decorators and attributes included. */
-  anchorRow: number;
-}
-
 /**
  * Last row a node occupies.
  * tree-sitter-rust ends a `line_comment` on the row after its text, so the
@@ -71,6 +64,14 @@ function canWiden(node: Parser.SyntaxNode): boolean {
 
 /** True when a node's parent belongs to the same declaration as the node. */
 function isWrappedBy(node: Parser.SyntaxNode, parent: Parser.SyntaxNode): boolean {
+  if (parent.type === "variable_declarator")
+    return parent.childForFieldName("value")?.id === node.id;
+  if (node.type === "variable_declarator") {
+    return (
+      parent.namedChildren.find((child) => child.type === "variable_declarator")?.id === node.id
+    );
+  }
+  if (parent.type === "body_statement" && parent.startIndex === node.startIndex) return true;
   if (C_DECLARATION_PREFIXES.has(parent.type)) return true;
   return DECLARATION_WRAPPERS.has(parent.type) && canWiden(node);
 }
@@ -89,7 +90,7 @@ function widenThroughWrappers(node: Parser.SyntaxNode): Parser.SyntaxNode {
  * declaration on its last line. That form documents the declaration before it.
  */
 export function hasTrailingDoc(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
-  if (!isCFamily(language)) return false;
+  if (!isCFamily(language) || node.type.endsWith("_specifier")) return false;
   const declaration = widenThroughWrappers(node);
   const next = declaration.nextSibling;
   return (
@@ -107,6 +108,23 @@ function isRustDocAttribute(node: Parser.SyntaxNode, language: SupportedLanguage
   );
 }
 
+/** Whether the sibling can belong to the declaration's leading documentation block. */
+function isAdjacentPrefix(node: Parser.SyntaxNode, row: number, lines: string[]): boolean {
+  if (PREFIX_SIBLINGS.has(node.type)) {
+    const end = lastRow(node);
+    return end === row || end === row - 1;
+  }
+  return isCommentNode(node) && lastRow(node) === row - 1 && startsOwnLine(node, lines);
+}
+
+/** Rust exposes doc-comment ownership directly in its grammar. */
+function documentsFollowingItem(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
+  if (language === "rust") {
+    return isRustDocAttribute(node, language) || node.childForFieldName("outer") !== null;
+  }
+  return isCommentNode(node) && isDocCommentText(node.text, language);
+}
+
 /**
  * Finds the comment block immediately above a declaration.
  *
@@ -119,33 +137,14 @@ export function findDocAbove(
   node: Parser.SyntaxNode,
   lines: string[],
   language: SupportedLanguage
-): DocLookup {
+): boolean {
   const declaration = widenThroughWrappers(node);
-  let anchorRow = declaration.startPosition.row;
+  let row = declaration.startPosition.row;
   let sibling = declaration.previousSibling;
-
-  while (
-    sibling !== null &&
-    PREFIX_SIBLINGS.has(sibling.type) &&
-    lastRow(sibling) === anchorRow - 1
-  ) {
-    if (isRustDocAttribute(sibling, language)) return { documented: true, anchorRow };
-    anchorRow = sibling.startPosition.row;
+  while (sibling !== null && isAdjacentPrefix(sibling, row, lines)) {
+    if (documentsFollowingItem(sibling, language)) return true;
+    row = sibling.startPosition.row;
     sibling = sibling.previousSibling;
   }
-
-  // Stacked comment lines directly above each other are one doc block.
-  let commentRow = anchorRow;
-  while (
-    sibling !== null &&
-    isCommentNode(sibling) &&
-    lastRow(sibling) === commentRow - 1 &&
-    startsOwnLine(sibling, lines)
-  ) {
-    if (isDocCommentText(sibling.text, language)) return { documented: true, anchorRow };
-    commentRow = sibling.startPosition.row;
-    sibling = sibling.previousSibling;
-  }
-
-  return { documented: false, anchorRow };
+  return false;
 }

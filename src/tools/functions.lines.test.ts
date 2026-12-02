@@ -1,7 +1,8 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { FunctionLineCountsResult } from "../types/index.js";
 import { registerFunctionsTool } from "./functions.js";
@@ -13,8 +14,7 @@ const handler = (args: Record<string, unknown>): ReturnType<typeof linesHandler>
   linesHandler({ ...args, detail: "lines" });
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-funclines-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-funclines-test-"));
 
   // app.ts has small functions
   await writeFile(
@@ -139,14 +139,16 @@ describe("filtering behavior", () => {
   });
 
   it("skips unsupported file types", async () => {
-    // Create a non-code file
-    await writeFile(join(testDir, "data.json"), '{"key": "value"}');
+    const dir = await scratchFiles({
+      "data.json": '{"key": "value"}',
+      "code.ts": "export function kept() {\n  return 1;\n}\n",
+    });
 
-    const response = await handler({ path: testDir });
+    const response = await handler({ path: dir });
     const result = parseContent(response) as FunctionLineCountsResult;
 
     // Should not include JSON file
-    expect(result.files.map((f) => f.path).sort()).toEqual(["another.ts", "app.ts", "big.ts"]);
+    expect(result.files.map((f) => f.path)).toEqual(["code.ts"]);
   });
 
   it("handles extension filtering", async () => {
@@ -186,7 +188,7 @@ describe("metrics and thresholds", () => {
     const result = parseContent(response) as FunctionLineCountsResult;
 
     // The bigFunction has 57 lines (1 + 55 + 1), so should count as over 50
-    expect(result.summary.functions_over_50_lines).toBeGreaterThanOrEqual(1);
+    expect(result.summary.functions_over_50_lines).toBe(1);
 
     // Verify the big function is the largest
     expect(result.summary.largest_function?.name).toBe("bigFunction");
@@ -205,9 +207,8 @@ describe("metrics and thresholds", () => {
 describe("line statistics", () => {
   it("counts blank and comment lines within functions", async () => {
     // Create a file with functions containing blanks and comments
-    await writeFile(
-      join(testDir, "commented.ts"),
-      `export function withCommentsAndBlanks() {
+    const dir = await scratchFiles({
+      "commented.ts": `export function withCommentsAndBlanks() {
   // This is a comment
   const x = 1;
 
@@ -217,26 +218,21 @@ describe("line statistics", () => {
 
   return x + y;
 }
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "commented.ts") });
+    const response = await handler({ path: join(dir, "commented.ts") });
     const result = parseContent(response) as FunctionLineCountsResult;
 
     const file = result.files.find((f) => f.path.includes("commented"));
     const fn = file?.functions.find((f) => f.name === "withCommentsAndBlanks");
 
-    expect(fn).toBeDefined();
-    expect(fn?.lines.total).toBeGreaterThanOrEqual(10);
-    expect(fn?.lines.blank).toBeGreaterThan(0);
-    expect(fn?.lines.comment).toBeGreaterThan(0);
-    expect(fn?.lines.code).toBeLessThan(fn?.lines.total ?? 0);
+    expect(fn?.lines).toEqual({ total: 10, code: 5, blank: 2, comment: 3 });
   });
 
   it("keeps line categories disjoint and non-negative", async () => {
-    await writeFile(
-      join(testDir, "edgeComments.ts"),
-      `export function blankInComment() { /*
+    const dir = await scratchFiles({
+      "edgeComments.ts": `export function blankInComment() { /*
 
 */ }
 
@@ -244,10 +240,10 @@ export function trailingComment() {
   const x = 1; // trailing comment
   return x;
 }
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "edgeComments.ts") });
+    const response = await handler({ path: join(dir, "edgeComments.ts") });
     const result = parseContent(response) as FunctionLineCountsResult;
     const file = result.files.find((f) => f.path.includes("edgeComments"));
 
