@@ -195,22 +195,25 @@ pass, which has no such guard to report.
 
 **Tools:** `get_code_inventory`, `find_dead_code`, `get_documentation_coverage`
 
-- Ruby: in `if cond; private :secret; end`, `secret` stays public in the inventory. This is
-  intentional, because the call may never run.
-- TypeScript: an unreferenced overloaded function is not reported as dead code, because its
-  overload signatures count as references to its name.
-- Documentation coverage: an anonymous record whose typedef declares only a pointer or array
-  (`typedef struct { ... } *Handle;`) is not counted.
-- Documentation coverage: C++ overloads in one file that differ only in return type or
-  template parameters count once.
+- Ruby: a visibility call under a condition (`if cond; private :secret; end`,
+  `private :secret if cond`) leaves the method public in the inventory. This is intentional:
+  the call may never run, and treating the method as private would let `find_dead_code`
+  report a method that outside code can call.
+- Documentation coverage: C/C++ functions that share a name are counted per file, and a group
+  counts as many symbols as its largest file holds. A prototype repeated with different
+  specifiers or parameter spelling in one file (`extern int f(int); int f(int);`) counts
+  twice, and overloads split across files can count as fewer. A doc comment on any copy
+  credits all of them.
 
-### Prop drilling treats a Python name as the parameter again after its rebinding statement
+### Prop drilling counts a reassigned parameter as the parameter
 
 **Tools:** `get_prop_drilling`
 
-Inside the parameter's own function, a `for`, `with`, `except` or `match` capture target hides
-the parameter only for the length of its statement or `case` clause. A call after that
-statement that passes the name is reported as forwarding the parameter.
+In every language, assigning to a parameter keeps its identity. After `x = compute()`, a call
+that passes `x` is reported as forwarding the parameter, even though the value is unrelated.
+In Python this covers plain, tuple, augmented and walrus assignment, and `del x`. A Python
+`for`, `with` or `match` target, an import, a `def` and a `class` do hide the parameter for
+the rest of the function.
 
 ### Tokei reports for a single-file target use the absolute native path
 
