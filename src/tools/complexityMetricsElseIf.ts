@@ -16,7 +16,9 @@ export function isElseIf(node: Parser.SyntaxNode): boolean {
   // Compare via previousSibling rather than locating the node in parent.children:
   // tree-sitter hands out fresh SyntaxNode wrappers per access, so indexOf's
   // reference equality silently misses and the chain reads as real nesting.
-  return node.previousSibling?.type === "else";
+  let previous = node.previousSibling;
+  while (previous?.isExtra === true) previous = previous.previousSibling;
+  return previous?.type === "else";
 }
 
 /**

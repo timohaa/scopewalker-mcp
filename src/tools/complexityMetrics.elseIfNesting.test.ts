@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ let testDir: string;
 const handler = getToolHandler(registerComplexityMetricsTool, "get_complexity_metrics");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-cmplx-elseifnest-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-cmplx-elseifnest-test-"));
 });
 
 afterAll(async () => {
@@ -72,5 +71,31 @@ describe("else-if nesting suppression", () => {
     );
 
     expect(m.cognitive_complexity).toBe(6);
+  });
+});
+
+it.each([
+  ["ts", "function f(){BODY}"],
+  ["js", "function f(){BODY}"],
+  ["java", "class F{void f(){BODY}}"],
+  ["c", "void f(){BODY}"],
+  ["cpp", "void f(){BODY}"],
+  ["rs", "fn f(){BODY}"],
+  ["go", "package p\nfunc f(){BODY}"],
+])("ignores comments between else and if in %s", async (ext, wrapper) => {
+  for (const gap of ["", "/*a*/ /*b*/"]) {
+    const source = wrapper.replace("BODY", `if (a) {} else ${gap} if (b) {}`);
+    expect(await metricsFor("chain." + ext, source)).toMatchObject({
+      max_nesting_depth: 1,
+      cognitive_complexity: 2,
+      max_cyclomatic_complexity: 3,
+    });
+  }
+  expect(
+    await metricsFor("braced." + ext, wrapper.replace("BODY", "if (a) {} else { if (b) {} }"))
+  ).toMatchObject({
+    max_nesting_depth: 2,
+    cognitive_complexity: 3,
+    max_cyclomatic_complexity: 3,
   });
 });

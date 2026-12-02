@@ -1,9 +1,7 @@
 import type Parser from "tree-sitter";
-import {
-  findParameterList,
-  isPythonReceiver,
-  PYTHON_NON_PARAMETER_TYPES,
-} from "../lib/parameterList.js";
+import { boundNames } from "../lib/boundNames.js";
+import { declaratorChain } from "../lib/functionNames.js";
+import { findParameterList, pythonArguments } from "../lib/parameterList.js";
 import type { SupportedLanguage } from "../types/index.js";
 
 /**
@@ -15,20 +13,35 @@ export function extractParameterNames(
   language: SupportedLanguage
 ): string[] {
   const paramListNode = findParameterList(funcNode);
+  if (language === "typescript" || language === "javascript") {
+    const params = paramListNode?.namedChildren ?? [funcNode.childForFieldName("parameter")];
+    return params.flatMap((p) =>
+      boundNames(p?.childForFieldName("pattern") ?? p).map((n) => n.text)
+    );
+  }
   if (paramListNode === null) return [];
 
+  if (paramListNode.type === "identifier") return [paramListNode.text];
   const names: string[] = [];
-
-  if (language === "python") {
-    extractPythonParamNames(paramListNode, names);
-  } else {
-    for (const child of paramListNode.namedChildren) {
-      if (isTruncatedByParseError(child)) continue;
-      extractNamesFromParamNode(child, names, language);
-    }
-  }
-
+  const children =
+    language === "python"
+      ? pythonArguments(paramListNode.namedChildren.filter((node) => !node.isExtra))
+      : paramListNode.namedChildren;
+  for (const child of children) pushParameterName(child, names, language);
   return names;
+}
+
+/** Pushes the name(s) one parameter-list child binds, skipping truncated declarations. */
+function pushParameterName(
+  child: Parser.SyntaxNode,
+  names: string[],
+  language: SupportedLanguage
+): void {
+  if (language === "python") {
+    pushPythonParamName(child, names);
+  } else if (!isTruncatedByParseError(child)) {
+    extractNamesFromParamNode(child, names, language);
+  }
 }
 
 /**
@@ -62,50 +75,6 @@ function pushPythonParamName(child: Parser.SyntaxNode, names: string[]): void {
   }
 }
 
-/**
- * Extracts Python parameter names, skipping self/cls and splats.
- *
- * Only the very first child can be the receiver, so the flag clears on every
- * iteration including skipped ones — otherwise `def m(*args, self)` would drop
- * `self`, which is a real parameter there.
- *
- * Deliberately not merged with countPythonParameters in complexityMetricsParameters.ts
- * despite sharing the skip rules above: counting counts every child it does not skip,
- * while extraction only yields names for identifiers and the wrapper types above,
- * so the two legitimately disagree on any other node.
- */
-function extractPythonParamNames(paramListNode: Parser.SyntaxNode, names: string[]): void {
-  let isFirst = true;
-
-  for (const child of paramListNode.namedChildren) {
-    const wasFirst = isFirst;
-    isFirst = false;
-
-    if (PYTHON_NON_PARAMETER_TYPES.includes(child.type)) continue;
-    if (wasFirst && isPythonReceiver(child)) continue;
-
-    pushPythonParamName(child, names);
-  }
-}
-
-/** Extracts the value-side name from an object destructuring pair: { userId: id } -> "id". */
-function extractPairPatternName(pairNode: Parser.SyntaxNode): string | null {
-  const valueNode = pairNode.namedChildren.at(-1);
-  return valueNode?.type === "identifier" ? valueNode.text : null;
-}
-
-/** Extracts names from a TS/JS destructured object parameter: { userId, theme }. */
-function extractObjectPatternNames(node: Parser.SyntaxNode, names: string[]): void {
-  for (const child of node.namedChildren) {
-    if (child.type === "shorthand_property_identifier_pattern") {
-      names.push(child.text);
-    } else if (child.type === "pair_pattern") {
-      const name = extractPairPatternName(child);
-      if (name !== null) names.push(name);
-    }
-  }
-}
-
 /** Extracts the first identifier child name from a node (for Rust parameter nodes). */
 function extractFirstIdentifierChild(node: Parser.SyntaxNode): string | null {
   for (const child of node.namedChildren) {
@@ -114,29 +83,10 @@ function extractFirstIdentifierChild(node: Parser.SyntaxNode): string | null {
   return null;
 }
 
-/** Pushes every direct identifier child, for the flat destructuring patterns. */
-function collectDirectIdentifiers(node: Parser.SyntaxNode, names: string[]): void {
-  for (const child of node.namedChildren) {
-    if (child.type === "identifier") names.push(child.text);
-  }
-}
-
 /** Pushes the first identifier child, if there is one. */
 function pushFirstIdentifierChild(node: Parser.SyntaxNode, names: string[]): void {
   const id = extractFirstIdentifierChild(node);
   if (id !== null) names.push(id);
-}
-
-/** Unwraps a TS typed parameter to the pattern it wraps. */
-function unwrapTypedParameter(
-  node: Parser.SyntaxNode,
-  names: string[],
-  language: SupportedLanguage
-): void {
-  const pattern = node.namedChildren[0];
-  if (pattern !== undefined) {
-    extractNamesFromParamNode(pattern, names, language);
-  }
 }
 
 /**
@@ -150,71 +100,42 @@ const PARAM_NODE_EXTRACTORS: Record<
 > = {
   identifier: (node, names) => names.push(node.text),
 
-  // TS/JS destructured object parameter: { userId, theme }
-  object_pattern: extractObjectPatternNames,
-  // TS/JS array destructuring: [first, second]
-  array_pattern: collectDirectIdentifiers,
-  // TS/JS rest parameter: ...rest
-  rest_pattern: collectDirectIdentifiers,
-
-  // TS typed params wrap the pattern one level down
-  required_parameter: unwrapTypedParameter,
-  optional_parameter: unwrapTypedParameter,
-
-  // Go/C/C++: `name Type`, and Go allows multiple names per declaration (`a, b int`)
-  parameter_declaration: collectDeepIdentifiers,
+  // Go: `name Type`, and Go allows multiple names per declaration (`a, b int`)
+  parameter_declaration: collectIdentifierChildren,
   // Java: Type name
-  formal_parameter: collectDeepIdentifiers,
+  formal_parameter: collectIdentifierChildren,
   // Rust: pattern: Type
   parameter: pushFirstIdentifierChild,
 };
 
-/** Recursively extracts identifiers from a single parameter node. */
+/** Pushes the name(s) a single parameter node binds, dispatching on its grammar node type. */
 function extractNamesFromParamNode(
   node: Parser.SyntaxNode,
   names: string[],
   language: SupportedLanguage
 ): void {
+  if (
+    (language === "cpp" || language === "c") &&
+    ["parameter_declaration", "optional_parameter_declaration"].includes(node.type)
+  ) {
+    const decl = node.childForFieldName("declarator");
+    const name = decl && !decl.hasError ? declaratorChain(decl).at(-1) : null;
+    if (name?.type === "identifier" && name.text) names.push(name.text);
+    return;
+  }
   // Fallback for unlisted node types: any identifier child is the best guess.
   const extract = PARAM_NODE_EXTRACTORS[node.type] ?? pushFirstIdentifierChild;
   extract(node, names, language);
 }
 
 /**
- * Finds the declared name inside a chain of declarators.
- *
- * C nests one declarator per level of indirection, so `char **z` is
- * pointer_declarator > pointer_declarator > identifier, and `void (*cb)(int)`
- * adds a function_declarator too. A single-level lookup finds neither.
- */
-function findNameInDeclarators(node: Parser.SyntaxNode): string | null {
-  for (const child of node.namedChildren) {
-    if (child.type === "identifier") return child.text;
-
-    if (child.type.includes("declarator")) {
-      const nested = findNameInDeclarators(child);
-      if (nested !== null) return nested;
-    }
-  }
-  return null;
-}
-
-/**
- * Collects identifiers from a parameter declaration.
+ * Collects the identifier children of a parameter declaration.
  * Handles Go multi-name params (`a, b int` — several identifier children) and
- * C/Java declarations where the name nests inside a declarator.
+ * Java `Type name`. C/C++ declarations never reach here: their names nest in
+ * declarators and are read by extractNamesFromParamNode.
  */
-function collectDeepIdentifiers(node: Parser.SyntaxNode, names: string[]): void {
-  let found = false;
+function collectIdentifierChildren(node: Parser.SyntaxNode, names: string[]): void {
   for (const child of node.namedChildren) {
-    if (child.type === "identifier") {
-      names.push(child.text);
-      found = true;
-    }
+    if (child.type === "identifier") names.push(child.text);
   }
-  if (found) return;
-
-  // Only one name can hide in the declarator chain, unlike the Go case above.
-  const declaredName = findNameInDeclarators(node);
-  if (declaredName !== null) names.push(declaredName);
 }

@@ -1,7 +1,8 @@
 import type Parser from "tree-sitter";
-import { MAX_WALK_DEPTH } from "../lib/astWalker.js";
+import { MAX_WALK_DEPTH, walkSubtree } from "../lib/astWalker.js";
 import { getFunctionNodeTypes } from "../lib/treeSitter.js";
 import type { SupportedLanguage } from "../types/index.js";
+import { isLetElse } from "./complexityMetricsBranches.js";
 import { isElseIf } from "./complexityMetricsElseIf.js";
 
 // The five names anonymous functions carry across the nine grammars.
@@ -34,6 +35,8 @@ export const NESTING_TYPES = [
   "for_range_loop", // C++ range-based for
   "case_match", // Ruby 3 `case ... in`, the pattern-matching sibling of `case`
   "try_statement",
+  "try_with_resources_statement",
+  "match_statement",
   "switch_statement",
   "switch_expression", // Java switch statements
   "expression_switch_statement", // Go switch statements
@@ -73,10 +76,21 @@ export function calculateNestingDepth(
 ): number {
   let maxDepth = currentDepth;
 
-  for (const child of node.children) {
-    const childDepth = walkNestingDepth(child, currentDepth, language);
-    maxDepth = Math.max(maxDepth, childDepth);
-  }
+  let depth = currentDepth;
+  const levels: boolean[] = [];
+  walkSubtree(
+    node,
+    (child) => {
+      const addsLevel = levels.length > 0 && isNestingNode(child, language);
+      levels.push(addsLevel);
+      if (addsLevel) depth++;
+      maxDepth = Math.max(maxDepth, depth);
+      return true;
+    },
+    () => {
+      if (levels.pop() === true) depth--;
+    }
+  );
 
   return maxDepth;
 }
@@ -110,9 +124,24 @@ function isRubyBlock(node: Parser.SyntaxNode, language: SupportedLanguage): bool
 function isNestingNode(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
   return (
     node.isNamed &&
-    (NESTING_TYPES.includes(node.type) || isRubyBlock(node, language)) &&
+    (NESTING_TYPES.includes(node.type) || isLetElse(node) || isRubyBlock(node, language)) &&
     !isElseIf(node)
   );
+}
+
+interface NestingFrame {
+  enclosed: boolean;
+  level: number;
+  childMax: number;
+}
+
+/** Records the finished subtree and folds its nesting level into its parent. */
+function finishNestingFrame(frames: NestingFrame[], depths: number[]): void {
+  const frame = frames.pop();
+  if (!frame) throw new Error("Missing nesting frame");
+  if (frame.childMax > 0 && frames.length <= MAX_WALK_DEPTH) depths.push(frame.childMax);
+  const parent = frames.at(-1);
+  if (parent) parent.childMax = Math.max(parent.childMax, frame.childMax + frame.level);
 }
 
 /**
@@ -139,43 +168,23 @@ export function collectSubtreeNestingDepths(
   // Hoisted: getFunctionNodeTypes rebuilds the array on every call.
   const enclosingTypes = [...getFunctionNodeTypes(language), ...ARGUMENT_LIST_TYPES];
 
-  /** Returns the node's own nesting depth and records its children's. */
-  function visit(node: Parser.SyntaxNode, depth: number, enclosed: boolean): number {
-    const nesting = isNestingNode(node, language);
-    const enclosesChildren =
-      enclosed || nesting || (node.isNamed && enclosingTypes.includes(node.type));
-
-    let childMax = 0;
-    for (const child of node.children) {
-      childMax = Math.max(childMax, visit(child, depth + 1, enclosesChildren));
+  const frames: NestingFrame[] = [];
+  walkSubtree(
+    rootNode,
+    (node) => {
+      const enclosed = frames.at(-1)?.enclosed ?? false;
+      const nesting = isNestingNode(node, language);
+      const definition = !enclosed && ANONYMOUS_FUNCTION_TYPES.includes(node.type);
+      frames.push({
+        enclosed: enclosed || nesting || (node.isNamed && enclosingTypes.includes(node.type)),
+        level: nesting && !definition ? 1 : 0,
+        childMax: 0,
+      });
+      return true;
+    },
+    () => {
+      finishNestingFrame(frames, depths);
     }
-
-    // Matches calculateNestingDepth, which never counts the starting node itself,
-    // and the MAX_WALK_DEPTH cut-off of the walk this replaced.
-    if (childMax > 0 && depth <= MAX_WALK_DEPTH) depths.push(childMax);
-
-    const isDefinition = !enclosed && ANONYMOUS_FUNCTION_TYPES.includes(node.type);
-    return nesting && !isDefinition ? childMax + 1 : childMax;
-  }
-
-  visit(rootNode, 0, false);
+  );
   return depths;
-}
-
-/** Recursive helper that counts nesting for the given node and its descendants. */
-function walkNestingDepth(
-  node: Parser.SyntaxNode,
-  currentDepth: number,
-  language: SupportedLanguage
-): number {
-  const newDepth = isNestingNode(node, language) ? currentDepth + 1 : currentDepth;
-
-  let maxDepth = newDepth;
-
-  for (const child of node.children) {
-    const childDepth = walkNestingDepth(child, newDepth, language);
-    maxDepth = Math.max(maxDepth, childDepth);
-  }
-
-  return maxDepth;
 }

@@ -1,15 +1,13 @@
 import type Parser from "tree-sitter";
 import { describe, expect, it } from "vitest";
 import { parseCode } from "../lib/treeSitter.js";
+import type { GrammarId } from "../lib/treeSitterGrammars.js";
 import type { SupportedLanguage } from "../types/index.js";
 import { extractParameterNames, detectForwardedParameters } from "./propDrillingHelpers.js";
 
 /** Parses code and returns the first function node, throwing if not found. */
-async function getFirstFunction(
-  code: string,
-  language: SupportedLanguage
-): Promise<Parser.SyntaxNode> {
-  const tree = await parseCode(code, language);
+async function getFirstFunction(code: string, grammar: GrammarId): Promise<Parser.SyntaxNode> {
+  const tree = await parseCode(code, grammar);
   if (tree === null) throw new Error("Failed to parse code");
 
   const funcTypes = [
@@ -200,7 +198,7 @@ describe("detectForwardedParameters", () => {
     const code = `function Layout(props: { userId: string }) {
       return <Sidebar userId={props.userId} />;
     }`;
-    const funcNode = await getFirstFunction(code, "typescript");
+    const funcNode = await getFirstFunction(code, "tsx");
 
     const forwarded = detectForwardedParameters(funcNode, ["props"], "typescript");
     expect(forwarded).toContain("props");
@@ -219,7 +217,7 @@ describe("detectForwardedParameters", () => {
     const code = `function Wrapper(props: Props) {
       return <Child {...props} />;
     }`;
-    const funcNode = await getFirstFunction(code, "typescript");
+    const funcNode = await getFirstFunction(code, "tsx");
 
     const forwarded = detectForwardedParameters(funcNode, ["props"], "typescript");
     expect(forwarded).toContain("props");
@@ -274,7 +272,7 @@ describe("detectForwardedParameters", () => {
     const code = `function Widget({ userId }: Props) {
       return <Child userId={userId} />;
     }`;
-    const funcNode = await getFirstFunction(code, "typescript");
+    const funcNode = await getFirstFunction(code, "tsx");
     const forwarded = detectForwardedParameters(funcNode, ["userId"], "typescript");
     expect(forwarded).toContain("userId");
   });

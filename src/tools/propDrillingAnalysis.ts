@@ -1,13 +1,14 @@
 import { walkNode } from "../lib/astWalker.js";
 import { extractFunctionName } from "../lib/functionNames.js";
 import { walkSourceFiles, type SourceFile, type SourceScan } from "../lib/sourceFileWalker.js";
-import { detectLanguage, parseCode } from "../lib/treeSitter.js";
+import { parseCode } from "../lib/treeSitter.js";
 import type {
   FileParameterAnalysis,
   ParameterInfo,
   RiskLevel,
   ThreadedParameter,
 } from "../types/propDrilling.js";
+import { scriptResolver } from "./codeInventoryScriptScope.js";
 import { extractParameterNames, detectForwardedParameters } from "./propDrillingHelpers.js";
 
 /** Parameter names that commonly appear across many functions without indicating prop drilling. */
@@ -59,25 +60,25 @@ const FUNCTION_TYPES = [
  * and detects forwarding.
  */
 async function analyzeFile({
-  fullPath,
+  grammar,
   relativePath,
-  language: detectedLanguage,
+  language,
   code,
 }: SourceFile): Promise<FileParameterAnalysis | null> {
-  // The walker detects the language from the extension alone, which sends every
-  // C++ header to the C grammar. Re-detecting with the source in hand fixes `.h`.
-  const language = detectLanguage(fullPath, code) ?? detectedLanguage;
-  const tree = await parseCode(code, language);
+  const tree = await parseCode(code, grammar);
   if (tree === null) return null;
 
   const parameters: ParameterInfo[] = [];
 
+  const resolve = ["typescript", "javascript"].includes(language)
+    ? scriptResolver(tree.rootNode)
+    : undefined;
   walkNode(tree.rootNode, (node) => {
     if (!FUNCTION_TYPES.includes(node.type)) return;
 
     const funcName = extractFunctionName(node) ?? "<anonymous>";
     const paramNames = extractParameterNames(node, language);
-    const forwardedNames = detectForwardedParameters(node, paramNames, language);
+    const forwardedNames = detectForwardedParameters(node, paramNames, language, resolve);
     const forwardedSet = new Set(forwardedNames);
 
     for (const name of paramNames) {

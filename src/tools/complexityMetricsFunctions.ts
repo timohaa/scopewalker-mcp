@@ -24,7 +24,6 @@ export interface FunctionAnalysis {
   cyclomatic: number;
   cognitive: number;
   nesting: number;
-  /** Null where countParameters does not recognise the node type, e.g. Java constructors. */
   parameters: number | null;
 }
 

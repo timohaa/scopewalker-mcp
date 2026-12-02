@@ -75,8 +75,6 @@ describe("extractParameterNames - Python splats and receivers", () => {
   });
 
   it("ignores the bare positional-only separator (/)", async () => {
-    // "/" is not in PYTHON_NON_PARAMETER_TYPES, so it reaches pushPythonParamName
-    // as neither an identifier nor a named wrapper and contributes no name.
     const fn = await nodeOfType(`def m(a, /, b):\n    pass`, "python", "function_definition");
     expect(extractParameterNames(fn, "python")).toEqual(["a", "b"]);
   });
@@ -135,16 +133,15 @@ describe("extractParameterNames - C, C++ and Ruby", () => {
   });
 
   it("skips a C parameter with no declared name", async () => {
-    // A bare `int` parameter_declaration has no identifier and no declarator
-    // chain to recurse into, so findNameInDeclarators bottoms out at null.
+    // A bare `int` parameter_declaration has no `declarator` field, so no
+    // name is pushed for it.
     const fn = await nodeOfType(`void f(int, int b) {}`, "c", "function_definition");
     expect(extractParameterNames(fn, "c")).toEqual(["b"]);
   });
 
   it("skips an unnamed C function-pointer parameter", async () => {
-    // `void (*)(int)` nests declarator > declarator > declarator with no
-    // identifier anywhere in the chain, so the recursive lookup returns null
-    // at every level instead of finding a name partway down.
+    // `void (*)(int)` nests declarators with no identifier at the end of the
+    // chain, so the last declarator is not an identifier and no name is pushed.
     const fn = await nodeOfType(`void k(void (*)(int), int n) {}`, "c", "function_definition");
     expect(extractParameterNames(fn, "c")).toEqual(["n"]);
   });
@@ -175,34 +172,32 @@ describe("extractParameterNames - Go receiver disambiguation", () => {
 });
 
 describe("extractParameterNames - destructuring edge shapes", () => {
-  it("drops a nested destructured value in an object pattern", async () => {
-    // extractPairPatternName only accepts an identifier value; `{ a: { b } }`'s
-    // pair_pattern has a nested object_pattern value instead, so it yields no
-    // name and extractObjectPatternNames skips the push.
+  it.each(["javascript", "typescript"] as const)(
+    "reads nested bindings and defaults in %s",
+    async (language) => {
+      const fn = await nodeOfType(
+        "function f({ a: { b = other }, ...rest } = {}, [c = other, ...tail]) {}",
+        language,
+        "function_declaration"
+      );
+      expect(extractParameterNames(fn, language)).toEqual(["b", "rest", "c", "tail"]);
+    }
+  );
+  it("reads decorated and modified parameters", async () => {
     const fn = await nodeOfType(
-      `function f({ a: { b } }) {}`,
+      "class C { constructor(@Inject x: string, private y: number) {} }",
       "typescript",
-      "function_declaration"
+      "method_definition"
     );
-    expect(extractParameterNames(fn, "typescript")).toEqual([]);
+    expect(extractParameterNames(fn, "typescript")).toEqual(["x", "y"]);
   });
-
-  it("ignores a rest element inside an object pattern", async () => {
-    // rest_pattern is neither shorthand_property_identifier_pattern nor
-    // pair_pattern, so extractObjectPatternNames' else-if falls through it.
+  it("reads only declared C++ names", async () => {
     const fn = await nodeOfType(
-      `function f({ a, ...rest }) {}`,
-      "typescript",
-      "function_declaration"
+      "void f(int* p = defaultPtr, int* = fallback) {}",
+      "cpp",
+      "function_definition"
     );
-    expect(extractParameterNames(fn, "typescript")).toEqual(["a"]);
-  });
-
-  it("only collects direct identifiers in an array pattern with a nested pattern", async () => {
-    // collectDirectIdentifiers does not recurse, so a nested object_pattern
-    // element (`[a, {b}]`) is skipped rather than descended into.
-    const fn = await nodeOfType(`function f([a, {b}]) {}`, "typescript", "function_declaration");
-    expect(extractParameterNames(fn, "typescript")).toEqual(["a"]);
+    expect(extractParameterNames(fn, "cpp")).toEqual(["p"]);
   });
 });
 
@@ -224,9 +219,9 @@ describe("extractParameterNames - unnamed/unmapped grammar nodes", () => {
 });
 
 describe("extractParameterNames - no parameter list", () => {
-  it("returns an empty array when the function has no parameter list node", async () => {
+  it("reads the single bare arrow parameter", async () => {
     const fn = await nodeOfType(`const f = x => x;`, "typescript", "arrow_function");
-    expect(extractParameterNames(fn, "typescript")).toEqual([]);
+    expect(extractParameterNames(fn, "typescript")).toEqual(["x"]);
   });
 });
 

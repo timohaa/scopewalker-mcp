@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ let testDir: string;
 const handler = getToolHandler(registerComplexityMetricsTool, "get_complexity_metrics");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-cmplx-hotspot-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-cmplx-hotspot-test-"));
 });
 
 afterAll(async () => {
@@ -103,4 +102,22 @@ func (p *Point) Move(a, b, c, d, e, f int) {
     const paramHotspot = result.files[0]?.hotspots.find((h) => h.issue === "parameters");
     expect(paramHotspot?.function).toBe("Move");
   });
+});
+
+it.each([
+  ["g.ts", "function* six(a,b,c,d,e,f) {} function zero() {}", "six"],
+  ["g.js", "const six = function*(a,b,c,d,e,f) {}; function zero() {}", "six"],
+  ["G.java", "class G { G(int a,int b,int c,int d,int e,int f){} void zero(){} }", "G"],
+])("includes all registered function arities for %s", async (file, source, name) => {
+  const path = join(testDir, file);
+  await writeFile(path, source);
+  const result = parseContent(await handler({ path })) as ComplexityMetricsResult;
+  expect(result.files[0]?.metrics).toMatchObject({
+    max_parameters: 6,
+    avg_parameters: 3,
+    function_count: 2,
+  });
+  expect(result.files[0]?.hotspots).toContainEqual(
+    expect.objectContaining({ function: name, issue: "parameters", value: 6 })
+  );
 });

@@ -1,4 +1,5 @@
 import type Parser from "tree-sitter";
+import { declaredFunction } from "./functionNames.js";
 
 /**
  * Shared parameter-node conventions.
@@ -30,27 +31,31 @@ export function findParameterList(node: Parser.SyntaxNode): Parser.SyntaxNode | 
   const byField = node.childForFieldName("parameters");
   if (byField !== null) return byField;
 
-  for (const child of node.children) {
-    if (PARAM_LIST_TYPES.includes(child.type)) return child;
-    if (child.type === "function_declarator" || child.type === "pointer_declarator") {
-      const nested = findParameterList(child);
-      if (nested !== null) return nested;
-    }
+  const declarator = node.childForFieldName("declarator");
+  if (declarator !== null) {
+    return declaredFunction(node)?.fn.childForFieldName("parameters") ?? null;
   }
-
-  return null;
+  return node.namedChildren.find((child) => PARAM_LIST_TYPES.includes(child.type)) ?? null;
 }
 
-// Python nodes excluded from parameter counting and name extraction:
-// the keyword-only separator (`*`) and variadic parameters (`*args`, `**kwargs`).
-export const PYTHON_NON_PARAMETER_TYPES = [
-  "keyword_separator",
-  "list_splat_pattern",
-  "dictionary_splat_pattern",
-];
-
-/** Returns true for the implicit method receiver in `def m(self, ...)`. */
-export function isPythonReceiver(child: Parser.SyntaxNode): boolean {
-  if (child.type !== "identifier") return false;
-  return child.text === "self" || child.text === "cls";
+/** Selects Python arguments after excluding separators, splats and a leading receiver. */
+export function pythonArguments(children: Parser.SyntaxNode[]): Parser.SyntaxNode[] {
+  return children.filter((child, index) => {
+    const binding =
+      child.childForFieldName("name") ??
+      (child.type === "typed_parameter"
+        ? child.namedChildren.find((node) => !node.isExtra)
+        : child);
+    if (!binding) return false;
+    if (
+      [
+        "positional_separator",
+        "keyword_separator",
+        "list_splat_pattern",
+        "dictionary_splat_pattern",
+      ].includes(binding.type)
+    )
+      return false;
+    return index !== 0 || binding.type !== "identifier" || !["self", "cls"].includes(binding.text);
+  });
 }

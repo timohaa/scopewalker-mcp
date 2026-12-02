@@ -1,127 +1,119 @@
 import type Parser from "tree-sitter";
-import { walkNode } from "../lib/astWalker.js";
+import { walkSubtree } from "../lib/astWalker.js";
 import type { SupportedLanguage } from "../types/index.js";
+import { scriptResolver } from "./codeInventoryScriptScope.js";
+import { localBindings, isHidden } from "./propDrillingLocalBindings.js";
+import { extractParameterNames } from "./propDrillingParamNames.js";
 
-/** The parameters being tracked through one function body, and those seen forwarded so far. */
-interface ForwardingState {
-  paramSet: Set<string>;
-  forwarded: Set<string>;
+type Node = Parser.SyntaxNode;
+const memberFields: Record<string, string> = {
+  member_expression: "object",
+  attribute: "object",
+  selector_expression: "operand",
+  field_access: "object",
+  reference_expression: "value",
+  keyword_argument: "value",
+  pair: "value",
+};
+
+/** Ruby represents argument-free member access as a call with a receiver. */
+function rubyAccessor(n: Node): boolean {
+  return n.type === "call" && !n.childForFieldName("arguments") && !n.childForFieldName("block");
 }
 
-/** Checks if an identifier or member_expression node forwards a tracked parameter. */
-function checkNodeForwarding(node: Parser.SyntaxNode, state: ForwardingState): void {
-  if (node.type === "identifier" && state.paramSet.has(node.text)) {
-    state.forwarded.add(node.text);
-    return;
-  }
-  if (node.type === "member_expression") {
-    const obj = node.namedChildren[0];
-    if (obj?.type === "identifier" && state.paramSet.has(obj.text)) {
-      state.forwarded.add(obj.text);
+/** Reads only the receiver, operand or value represented by this expression. */
+function forwardedValue(n: Node, language: SupportedLanguage): Node | null {
+  if (n.type === "field_expression")
+    return n.childForFieldName(language === "rust" ? "value" : "argument");
+  if (language === "ruby" && rubyAccessor(n)) return n.childForFieldName("receiver");
+  if (
+    ["pointer_expression", "unary_expression"].includes(n.type) &&
+    n.childForFieldName("operator")?.text === "&"
+  )
+    return n.childForFieldName(n.type === "pointer_expression" ? "argument" : "operand");
+  const field = memberFields[n.type];
+  return field !== undefined ? n.childForFieldName(field) : null;
+}
+
+/** Collects value references starting only at argument and JSX attribute positions. */
+function references(value: Node, language: SupportedLanguage): Node[] {
+  const found: Node[] = [];
+  const pending = [value];
+  while (pending.length) {
+    const n = pending.pop();
+    if (!n) break;
+    if (["identifier", "shorthand_property_identifier"].includes(n.type)) found.push(n);
+    else if (["object", "array", "spread_element", "parenthesized_expression"].includes(n.type)) {
+      pending.push(
+        ...n.namedChildren.filter((c) => n.type !== "array" || c.type === "spread_element")
+      );
+    } else {
+      const inner = forwardedValue(n, language);
+      if (inner) pending.push(inner);
     }
   }
+  return found;
 }
 
-/**
- * Detects which received parameters are forwarded to child calls or JSX attributes.
- * Returns the subset of paramNames that appear as arguments in call expressions
- * or as JSX attribute values.
- */
+/** Selects expressions supplied directly to a call or JSX attribute. */
+function argumentValues(n: Node): Node[] {
+  if (
+    ["arguments", "argument_list"].includes(n.type) &&
+    n.parent?.childForFieldName("arguments")?.id === n.id
+  )
+    return n.namedChildren;
+  if (n.type !== "jsx_expression") return [];
+  if (n.parent?.type === "jsx_attribute") return n.namedChildren;
+  if (["jsx_opening_element", "jsx_self_closing_element"].includes(n.parent?.type ?? ""))
+    return n.namedChildren.filter((c) => c.type === "spread_element");
+  return [];
+}
+
+/** Checks nested parameter bindings between the use and its enclosing function. */
+function captures(use: Node, owner: Node, language: SupportedLanguage): boolean {
+  for (let n = use.parent; n && n.id !== owner.id; n = n.parent) {
+    if (language === "ruby" && ["method", "singleton_method", "class", "module"].includes(n.type))
+      return false;
+    if (n.childForFieldName("parameters") && extractParameterNames(n, language).includes(use.text))
+      return false;
+  }
+  return true;
+}
+
+/** Resolves candidate references against the parameter's declaring function. */
+function ownsReference(
+  funcNode: Node,
+  body: Node,
+  language: SupportedLanguage,
+  resolve?: ReturnType<typeof scriptResolver>
+): (ref: Node) => boolean {
+  const resolver =
+    resolve ??
+    (["typescript", "javascript"].includes(language) ? scriptResolver(funcNode) : undefined);
+  if (resolver) return (ref) => resolver(ref, ref.text)?.id === funcNode.id;
+  const locals = localBindings(body, language);
+  return (ref) => !isHidden(ref, locals) && captures(ref, funcNode, language);
+}
+
+/** Reports each received parameter supplied to a call or JSX attribute once. */
 export function detectForwardedParameters(
-  funcNode: Parser.SyntaxNode,
+  funcNode: Node,
   paramNames: string[],
-  _language: SupportedLanguage
+  language: SupportedLanguage,
+  resolve?: ReturnType<typeof scriptResolver>
 ): string[] {
-  if (paramNames.length === 0) return [];
-
-  const state: ForwardingState = { paramSet: new Set(paramNames), forwarded: new Set<string>() };
-
-  const body = findFunctionBody(funcNode);
-  if (body === null) return [];
-
-  walkNode(body, (node) => {
-    collectForwardingFromNode(node, state);
-  });
-
-  return [...state.forwarded];
-}
-
-// "arguments" in TS/JS/Rust, "argument_list" in Python/Go/Java/C/Ruby — both are
-// the call-expression argument container: someFunc(userId).
-const ARGUMENT_CONTAINER_TYPES = ["arguments", "argument_list"];
-
-/** Records any tracked parameter this node forwards onward. */
-function collectForwardingFromNode(node: Parser.SyntaxNode, state: ForwardingState): void {
-  if (ARGUMENT_CONTAINER_TYPES.includes(node.type)) {
-    for (const child of node.namedChildren) checkNodeForwarding(child, state);
-    return;
-  }
-
-  // JSX attribute value forwarding: <Child userId={userId} />
-  if (node.type === "jsx_attribute") {
-    checkJsxAttributeForwarding(node, state);
-    return;
-  }
-
-  // JSX spread: <Child {...props} /> — jsx_expression > spread_element > identifier
-  if (node.type === "spread_element") {
-    for (const child of node.namedChildren) {
-      if (child.type === "identifier" && state.paramSet.has(child.text)) {
-        state.forwarded.add(child.text);
+  const body = funcNode.childForFieldName("body");
+  if (!body || !paramNames.length) return [];
+  const owns = ownsReference(funcNode, body, language, resolve);
+  const tracked = new Set(paramNames),
+    forwarded = new Set<string>();
+  walkSubtree(body, (n) => {
+    for (const value of argumentValues(n)) {
+      for (const ref of references(value, language)) {
+        if (tracked.has(ref.text) && owns(ref)) forwarded.add(ref.text);
       }
     }
-  }
-}
-
-/** Checks if a JSX expression node forwards tracked parameters, including shorthand {prop}. */
-function checkJsxExpressionForwarding(
-  jsxExprNode: Parser.SyntaxNode,
-  attrName: string | null,
-  state: ForwardingState
-): void {
-  for (const exprChild of jsxExprNode.namedChildren) {
-    checkNodeForwarding(exprChild, state);
-  }
-  // Shorthand: <Child userId={userId} /> where attr name matches expr identifier
-  if (attrName !== null && state.paramSet.has(attrName) && jsxExprNode.namedChildren.length === 1) {
-    const exprChild = jsxExprNode.namedChildren[0];
-    if (exprChild?.type === "identifier" && exprChild.text === attrName) {
-      state.forwarded.add(attrName);
-    }
-  }
-}
-
-/** Checks if a JSX attribute forwards a parameter: propName={paramName}. */
-function checkJsxAttributeForwarding(node: Parser.SyntaxNode, state: ForwardingState): void {
-  let attrName: string | null = null;
-
-  for (const child of node.children) {
-    if (child.type === "property_identifier") {
-      attrName = child.text;
-    }
-    if (child.type === "jsx_expression") {
-      checkJsxExpressionForwarding(child, attrName, state);
-    }
-  }
-}
-
-/** Finds the body/block node of a function. */
-function findFunctionBody(funcNode: Parser.SyntaxNode): Parser.SyntaxNode | null {
-  const BODY_TYPES = new Set([
-    "statement_block",
-    "block",
-    "function_body",
-    "body",
-    "body_statement",
-    "compound_statement",
-  ]);
-  for (const child of funcNode.children) {
-    if (BODY_TYPES.has(child.type)) return child;
-  }
-  // Arrow functions may have expression bodies
-  if (funcNode.type === "arrow_function") {
-    const last = funcNode.namedChildren.at(-1);
-    if (last !== undefined && last.type !== "formal_parameters") return last;
-  }
-  return null;
+    return true;
+  });
+  return [...forwarded];
 }

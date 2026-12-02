@@ -1,9 +1,8 @@
 import type Parser from "tree-sitter";
-import { walkNode } from "../lib/astWalker.js";
+import { walkSubtree, walkNode } from "../lib/astWalker.js";
 export { walkNode };
 export { extractFunctionName } from "../lib/functionNames.js";
-import { countImports } from "../lib/treeSitter.js";
-import type { SupportedLanguage } from "../types/index.js";
+import { isLetElse, isShortCircuit } from "./complexityMetricsBranches.js";
 import { isElseIfBranch } from "./complexityMetricsElseIf.js";
 export { findHotspots, calculateSummary } from "./complexityMetricsHotspots.js";
 export { NESTING_TYPES, calculateNestingDepth } from "./complexityMetricsNesting.js";
@@ -15,18 +14,6 @@ export const HIGH_NESTING_THRESHOLD = 4;
 export const HIGH_PARAMS_THRESHOLD = 5;
 /** Cognitive complexity score above which a file is counted as high-complexity. */
 export const HIGH_COMPLEXITY_THRESHOLD = 20;
-
-/**
- * Counts import/dependency statements using AST analysis via tree-sitter.
- * Delegates to countImports which properly handles comments, string contents,
- * and language-specific import syntax.
- */
-export async function countDependencies(
-  code: string,
-  language: SupportedLanguage
-): Promise<number> {
-  return countImports(code, language);
-}
 
 // Same grammar spread as NESTING_TYPES: Rust expression forms, Ruby
 // keyword-named nodes, and the switch node names Go and Java use instead of
@@ -56,7 +43,7 @@ export const CONTROL_FLOW_TYPES = [
   "while_expression",
   "loop_expression",
   "match_expression",
-  "closure_expression",
+  "match_statement",
   "if",
   "unless",
   "while",
@@ -78,34 +65,19 @@ export const CONTROL_FLOW_TYPES = [
   "elsif",
 ];
 
-// Ruby names its binary operator node `binary` and Python splits logical
-// operators out into `boolean_operator`; every other grammar here uses
-// `binary_expression`. All three score only logical operators.
-export const BINARY_TYPES = ["binary_expression", "binary", "boolean_operator"];
-
-// Python spells its logical operators `and`/`or`, as does Ruby alongside `&&`/`||`.
-// No other supported grammar emits those two as operator tokens, so matching them
-// cannot over-count.
-export const LOGICAL_OPERATORS = ["&&", "||", "and", "or"];
-
 /** Returns complexity increment for a node: 1 + nesting for control flow, 1 for logical operators. */
 function getNodeComplexityIncrement(node: Parser.SyntaxNode, nesting: number): number {
   // Unnamed keyword tokens share names with Ruby's control-flow nodes (see CONTROL_FLOW_TYPES).
   if (!node.isNamed) return 0;
 
-  if (CONTROL_FLOW_TYPES.includes(node.type)) {
+  if (CONTROL_FLOW_TYPES.includes(node.type) || isLetElse(node)) {
     // An else-if is a sibling branch of the chain, not a new level, so it scores a
     // flat 1. Without this, a three-branch chain costs 6 in TypeScript, 5 in Python
     // and 6 in Ruby; all three now agree on 3.
     return isElseIfBranch(node) ? 1 : 1 + nesting;
   }
 
-  if (BINARY_TYPES.includes(node.type)) {
-    const hasLogicalOp = node.children.some((c) => LOGICAL_OPERATORS.includes(c.type));
-    return hasLogicalOp ? 1 : 0;
-  }
-
-  return 0;
+  return isShortCircuit(node) ? 1 : 0;
 }
 
 /**
@@ -115,25 +87,28 @@ function getNodeComplexityIncrement(node: Parser.SyntaxNode, nesting: number): n
 export function calculateCognitiveComplexity(rootNode: Parser.SyntaxNode): number {
   let complexity = 0;
 
-  /**
-   * Recursively walks the AST, accumulating complexity based on control flow
-   * structures and their nesting depth.
-   */
-  function walkForComplexity(node: Parser.SyntaxNode, nesting: number): void {
-    complexity += getNodeComplexityIncrement(node, nesting);
+  let nesting = 0;
+  const increments: boolean[] = [];
+  walkSubtree(
+    rootNode,
+    (node) => {
+      complexity += getNodeComplexityIncrement(node, nesting);
 
-    // The else-if check has to happen here too: the increment above only fixes the
-    // branch's own score, this fixes every statement inside it. The isNamed guard
-    // mirrors getNodeComplexityIncrement and is behaviour-neutral (unnamed nodes are
-    // leaf tokens with no children to pass the nesting level down to).
-    const isControlFlow = node.isNamed && CONTROL_FLOW_TYPES.includes(node.type);
-    const nextNesting = isControlFlow && !isElseIfBranch(node) ? nesting + 1 : nesting;
-    for (const child of node.children) {
-      walkForComplexity(child, nextNesting);
+      // The else-if check has to happen here too: the increment above only fixes the
+      // branch's own score, this fixes every statement inside it. The isNamed guard
+      // mirrors getNodeComplexityIncrement and is behaviour-neutral (unnamed nodes are
+      // leaf tokens with no children to pass the nesting level down to).
+      const isControlFlow =
+        node.isNamed && (CONTROL_FLOW_TYPES.includes(node.type) || isLetElse(node));
+      const incrementsNesting = isControlFlow && !isElseIfBranch(node);
+      increments.push(incrementsNesting);
+      if (incrementsNesting) nesting++;
+      return true;
+    },
+    () => {
+      if (increments.pop() === true) nesting--;
     }
-  }
-
-  walkForComplexity(rootNode, 0);
+  );
   return complexity;
 }
 

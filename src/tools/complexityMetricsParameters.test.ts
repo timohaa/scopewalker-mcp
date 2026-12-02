@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseCode } from "../lib/treeSitter.js";
 import type { SupportedLanguage } from "../types/index.js";
 import { countParameters } from "./complexityMetricsParameters.js";
+import { extractParameterNames } from "./propDrillingParamNames.js";
 
 /**
  * Characterization tests pinning countParameters' per-grammar arity rules.
@@ -172,4 +173,37 @@ describe("countParameters - remaining grammars", () => {
     const fn = await nodeOfType(`def m(a, b)\n  a\nend`, "ruby", "method");
     expect(countParameters(fn, "ruby")).toBe(2);
   });
+});
+
+it.each([
+  "int& f(int a, int b)",
+  "int (f)(int a, int b)",
+  "int f(int a, int b) [[deprecated]]",
+  "int (*f(int a, int b))(int x)",
+])("uses the declared function parameters for %s", async (signature) => {
+  const fn = await nodeOfType(signature + " { return a; }", "cpp", "function_definition");
+  expect(countParameters(fn, "cpp")).toBe(2);
+  expect(extractParameterNames(fn, "cpp")).toEqual(["a", "b"]);
+});
+
+it.each([
+  ["python", "def f(\n # first\n cls: T, /, x=1, *args: T, **kw: T): pass", "function_definition"],
+  ["typescript", "function* f(this: T, /*c*/ x: number) {}", "generator_function_declaration"],
+  ["javascript", "const f = function*(/*c*/ x) {}", "generator_function"],
+  ["java", "class A {void f(A this, /*c*/ int x){}}", "method_declaration"],
+  ["java", "class A {A(/*c*/ int x){}}", "constructor_declaration"],
+  ["rust", "fn f(/*c*/ x: i32) {}", "function_item"],
+  ["go", "package p\nfunc f(/*c*/ x int) {}", "function_declaration"],
+  ["ruby", "def f(\n #c\n x)\nend", "method"],
+  ["c", "void f(/*c*/ void *x) {}", "function_definition"],
+  ["cpp", "void f(/*c*/ void *x) {}", "function_definition"],
+] as const)("counts the single argument in %s %s", async (language, source, type) => {
+  const node = await nodeOfType(source, language, type);
+  expect(countParameters(node, language)).toBe(1);
+  if (language === "python") expect(extractParameterNames(node, language)).toEqual(["x"]);
+});
+
+it.each(["c", "cpp"] as const)("recognizes a void parameter list in %s", async (language) => {
+  const node = await nodeOfType("void f(/*c*/void) {}", language, "function_definition");
+  expect(countParameters(node, language)).toBe(0);
 });

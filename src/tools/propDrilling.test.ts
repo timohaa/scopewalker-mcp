@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Parser from "tree-sitter";
 import { describe, expect, it, beforeAll, afterAll, vi } from "vitest";
 import type * as TreeSitterModule from "../lib/treeSitter.js";
+import { scratchDir, scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { SupportedLanguage } from "../types/index.js";
 import type { PropDrillingResult } from "../types/propDrilling.js";
@@ -30,8 +31,7 @@ const handler = getToolHandler(registerPropDrillingTool, "get_prop_drilling");
 let testDir: string;
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-propdrilling-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-propdrilling-test-"));
 
   // React-style prop drilling chain: Page → Layout → Sidebar → UserMenu
   await writeFile(
@@ -94,12 +94,11 @@ describe("core functionality", () => {
     const result = parseContent(response) as PropDrillingResult;
 
     expect(result.is_directory).toBe(true);
-    expect(result.summary.files_analyzed).toBeGreaterThan(0);
+    expect(result.summary.files_analyzed).toBe(5);
 
     const userId = result.threaded_parameters.find((p) => p.name === "userId");
-    expect(userId).toBeDefined();
-    expect(userId?.occurrences).toBeGreaterThanOrEqual(4);
-    expect(userId?.forwarding_evidence).toBeGreaterThanOrEqual(3);
+    expect(userId?.occurrences).toBe(4);
+    expect(userId?.forwarding_evidence).toBe(3);
   });
 
   it("detects parameter threading in plain TS functions", async () => {
@@ -107,9 +106,8 @@ describe("core functionality", () => {
     const result = parseContent(response) as PropDrillingResult;
 
     const token = result.threaded_parameters.find((p) => p.name === "token");
-    expect(token).toBeDefined();
     expect(token?.occurrences).toBe(3);
-    expect(token?.forwarding_evidence).toBeGreaterThanOrEqual(2);
+    expect(token?.forwarding_evidence).toBe(2);
   });
 });
 
@@ -124,17 +122,18 @@ describe("filtering", () => {
   });
 
   it("applies exclude_common filter", async () => {
-    // Create file with a "common" parameter name
-    await writeFile(join(testDir, "common1.ts"), `function a(id: string) { return b(id); }`);
-    await writeFile(join(testDir, "common2.ts"), `function c(id: string) { return d(id); }`);
-    await writeFile(join(testDir, "common3.ts"), `function e(id: string) { return f(id); }`);
+    const dir = await scratchFiles({
+      "common1.ts": `function a(id: string) { return b(id); }`,
+      "common2.ts": `function c(id: string) { return d(id); }`,
+      "common3.ts": `function e(id: string) { return f(id); }`,
+    });
 
-    const withCommon = await handler({ path: testDir, min_occurrences: 3 });
+    const withCommon = await handler({ path: dir, min_occurrences: 3 });
     const resultWith = parseContent(withCommon) as PropDrillingResult;
     const idWith = resultWith.threaded_parameters.find((p) => p.name === "id");
 
     const withoutCommon = await handler({
-      path: testDir,
+      path: dir,
       min_occurrences: 3,
       exclude_common: true,
     });
@@ -150,12 +149,12 @@ describe("filtering", () => {
     const unlimited = await handler({ path: testDir, min_occurrences: 3 });
     const totalFound = (parseContent(unlimited) as PropDrillingResult).summary
       .threaded_parameters_found;
-    expect(totalFound).toBeGreaterThan(1);
+    expect(totalFound).toBe(2);
 
     const response = await handler({ path: testDir, min_occurrences: 3, limit: 1 });
     const result = parseContent(response) as PropDrillingResult;
 
-    expect(result.threaded_parameters.length).toBeLessThanOrEqual(1);
+    expect(result.threaded_parameters).toHaveLength(1);
     // Summary reflects the full result set, not the limited slice
     expect(result.summary.threaded_parameters_found).toBe(totalFound);
   });
@@ -171,8 +170,14 @@ describe("summary_only mode", () => {
     const result = parseContent(response) as PropDrillingResult;
 
     expect(result.threaded_parameters).toEqual([]);
-    expect(result.summary.threaded_parameters_found).toBeGreaterThan(0);
-    expect(result.summary.files_analyzed).toBeGreaterThan(0);
+    expect(response.structuredContent).toHaveProperty("_meta.item_count", 0);
+    const limited = await handler({ path: testDir, limit: 1, min_occurrences: 3 });
+    expect(limited.structuredContent).toMatchObject({
+      _meta: { item_count: 1 },
+      summary: result.summary,
+    });
+    expect(result.summary.threaded_parameters_found).toBe(2);
+    expect(result.summary.files_analyzed).toBe(5);
   });
 });
 
@@ -194,8 +199,7 @@ describe("path handling", () => {
 
 describe("edge cases", () => {
   it("handles empty directory", async () => {
-    const emptyDir = join(testDir, "empty");
-    await mkdir(emptyDir, { recursive: true });
+    const emptyDir = await scratchDir();
 
     const response = await handler({ path: emptyDir });
     const result = parseContent(response) as PropDrillingResult;
@@ -206,11 +210,10 @@ describe("edge cases", () => {
   });
 
   it("counts only successfully analyzed files in files_analyzed", async () => {
-    const mixedDir = join(testDir, "mixed");
-    await mkdir(mixedDir, { recursive: true });
-
-    await writeFile(join(mixedDir, "code.ts"), `function a(x: string) { return b(x); }`);
-    await writeFile(join(mixedDir, "notes.txt"), `not source code`);
+    const mixedDir = await scratchFiles({
+      "code.ts": `function a(x: string) { return b(x); }`,
+      "notes.txt": `not source code`,
+    });
 
     const response = await handler({ path: mixedDir });
     const result = parseContent(response) as PropDrillingResult;
@@ -220,31 +223,19 @@ describe("edge cases", () => {
   });
 
   it("handles destructured props", async () => {
-    const destructuredDir = join(testDir, "destructured");
-    await mkdir(destructuredDir, { recursive: true });
-
-    await writeFile(
-      join(destructuredDir, "A.tsx"),
-      `function A({ sessionId, locale }: Props) { return B(sessionId, locale); }`
-    );
-    await writeFile(
-      join(destructuredDir, "B.tsx"),
-      `function B({ sessionId, locale }: Props) { return C(sessionId, locale); }`
-    );
-    await writeFile(
-      join(destructuredDir, "C.tsx"),
-      `function C({ sessionId, locale }: Props) { return sessionId + locale; }`
-    );
+    const destructuredDir = await scratchFiles({
+      "A.tsx": `function A({ sessionId, locale }: Props) { return B(sessionId, locale); }`,
+      "B.tsx": `function B({ sessionId, locale }: Props) { return C(sessionId, locale); }`,
+      "C.tsx": `function C({ sessionId, locale }: Props) { return sessionId + locale; }`,
+    });
 
     const response = await handler({ path: destructuredDir, min_occurrences: 3 });
     const result = parseContent(response) as PropDrillingResult;
 
     const sessionId = result.threaded_parameters.find((p) => p.name === "sessionId");
-    expect(sessionId).toBeDefined();
     expect(sessionId?.occurrences).toBe(3);
 
     const locale = result.threaded_parameters.find((p) => p.name === "locale");
-    expect(locale).toBeDefined();
     expect(locale?.occurrences).toBe(3);
   });
 });
@@ -260,16 +251,10 @@ describe("get_prop_drilling - request limits", () => {
 
 describe("get_prop_drilling - resilience", () => {
   it("skips a file that throws during parsing and still reports the rest", async () => {
-    const boomDir = join(testDir, "boom");
-    await mkdir(boomDir, { recursive: true });
-    await writeFile(
-      join(boomDir, "boom.ts"),
-      `// BOOM\nfunction shouldBeSkipped(x: string) { return x; }\n`
-    );
-    await writeFile(
-      join(boomDir, "ok.ts"),
-      `function processRequest(token: string) { return token; }\n`
-    );
+    const boomDir = await scratchFiles({
+      "boom.ts": `// BOOM\nfunction shouldBeSkipped(x: string) { return x; }\n`,
+      "ok.ts": `function processRequest(token: string) { return token; }\n`,
+    });
 
     const response = await handler({ path: boomDir });
     expect(response.isError).toBeFalsy();

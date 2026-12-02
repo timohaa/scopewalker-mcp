@@ -1,30 +1,14 @@
 import type Parser from "tree-sitter";
-import {
-  findParameterList,
-  isPythonReceiver,
-  PYTHON_NON_PARAMETER_TYPES,
-} from "../lib/parameterList.js";
+import { findParameterList, pythonArguments } from "../lib/parameterList.js";
+import { getFunctionNodeTypes } from "../lib/treeSitter.js";
 import type { SupportedLanguage } from "../types/index.js";
 
 /** Returns a parameter count, or null for node types outside the supported function list. */
 export function countParameters(
   node: Parser.SyntaxNode,
-  language?: SupportedLanguage
+  language: SupportedLanguage
 ): number | null {
-  const funcTypes = [
-    "function_declaration",
-    "function_definition",
-    "function_item",
-    "method_definition",
-    "method_declaration",
-    "method",
-    "singleton_method",
-    "arrow_function",
-    "function_expression",
-  ];
-
-  if (!funcTypes.includes(node.type)) return null;
-
+  if (!node.isNamed || !getFunctionNodeTypes(language).includes(node.type)) return null;
   const paramsNode = findParameterList(node);
   if (paramsNode !== null) {
     return countActualParameters(paramsNode, language);
@@ -61,46 +45,31 @@ function countGoParameters(children: Parser.SyntaxNode[]): number {
 }
 
 /**
- * Counts Python parameters, excluding splats, the keyword-only separator, and a
- * leading self/cls receiver.
- *
- * Only the very first child can be the receiver, so the flag clears on every
- * iteration including skipped ones — otherwise `def m(*args, self)` would drop
- * `self`, which is a real parameter there.
- */
-function countPythonParameters(children: Parser.SyntaxNode[]): number {
-  let count = 0;
-  let isFirst = true;
-
-  for (const child of children) {
-    const wasFirst = isFirst;
-    isFirst = false;
-
-    if (PYTHON_NON_PARAMETER_TYPES.includes(child.type)) continue;
-    if (wasFirst && isPythonReceiver(child)) continue;
-
-    count++;
-  }
-
-  return count;
-}
-
-/**
  * Counts actual parameters, excluding language-specific non-parameter nodes.
  *
  * Rust's receiver is one node type whatever its form (`self`, `mut self`, `&self`,
  * `&mut self`), so dropping it matches the Python and Go receiver rules and makes
  * the same five-parameter method report 5 in all three languages.
  */
-function countActualParameters(
-  paramsNode: Parser.SyntaxNode,
-  language?: SupportedLanguage
-): number {
-  const children = paramsNode.namedChildren;
+function countActualParameters(paramsNode: Parser.SyntaxNode, language: SupportedLanguage): number {
+  const children = paramsNode.namedChildren.filter((child) => !child.isExtra);
 
   if (language === "go") return countGoParameters(children);
-  if (language === "python") return countPythonParameters(children);
+  if (language === "python") return pythonArguments(children).length;
   if (language === "rust") return children.filter((c) => c.type !== "self_parameter").length;
 
+  if (language === "java")
+    return children.filter((child) => child.type !== "receiver_parameter").length;
+  if (language === "typescript")
+    return children.filter((child) => child.childForFieldName("pattern")?.type !== "this").length;
+  if (language === "c" || language === "cpp") return countCParameters(children);
+  return children.length;
+}
+
+/** A sole unnamed void declares an empty parameter list in C and C++. */
+function countCParameters(children: Parser.SyntaxNode[]): number {
+  const only = children.length === 1 ? children[0] : undefined;
+  if (only?.childForFieldName("type")?.text === "void" && !only.childForFieldName("declarator"))
+    return 0;
   return children.length;
 }

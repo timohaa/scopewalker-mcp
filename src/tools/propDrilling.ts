@@ -86,6 +86,7 @@ export function registerPropDrillingTool(server: McpServer, context: ToolContext
       const filePaths = isDirectory
         ? await findFiles({
             cwd: resolvedPath,
+            allowedRoot: pathValidation.allowedRoot,
             includeHidden: args.include_hidden,
             ignorePatterns: args.ignore_patterns,
             extensions: args.extensions,
@@ -122,7 +123,7 @@ export function registerPropDrillingTool(server: McpServer, context: ToolContext
         },
       };
 
-      return createSuccessResponse(result, { itemCount: limited.length });
+      return createSuccessResponse(result, { itemCount: result.threaded_parameters.length });
     }
   );
 }

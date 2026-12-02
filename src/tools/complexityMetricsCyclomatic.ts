@@ -1,5 +1,6 @@
 import type Parser from "tree-sitter";
-import { BINARY_TYPES, LOGICAL_OPERATORS } from "./complexityMetricsHelpers.js";
+import { walkSubtree } from "../lib/astWalker.js";
+import { isLetElse, isShortCircuit } from "./complexityMetricsBranches.js";
 
 // Classic McCabe decision points: one edge added to the control-flow graph.
 //
@@ -79,8 +80,11 @@ function isCountingArm(node: Parser.SyntaxNode): boolean {
   // Python case_clause wraps a case_pattern, Rust match_arm a match_pattern. The
   // catch-all `_` is an unnamed token, so the pattern node has zero named children
   // exactly when the arm is `case _:` or `_ =>`.
+  if (node.type === "case_clause" && node.childForFieldName("guard")) return true;
   const pattern =
-    node.type === "case_clause" ? node.namedChildren[0] : node.childForFieldName("pattern");
+    node.type === "case_clause"
+      ? node.namedChildren.find((child) => child.type === "case_pattern")
+      : node.childForFieldName("pattern");
   return (pattern?.namedChildCount ?? 0) > 0;
 }
 
@@ -93,14 +97,7 @@ function getDecisionIncrement(node: Parser.SyntaxNode): number {
 
   if (CONDITIONAL_ARM_TYPES.includes(node.type)) return isCountingArm(node) ? 1 : 0;
 
-  if (BINARY_TYPES.includes(node.type)) {
-    // Every grammar here nests chained operators, so `a && b && c` is two nodes
-    // holding one operator each. Counting per node is therefore counting per
-    // operator, which is what McCabe wants.
-    return node.children.some((c) => LOGICAL_OPERATORS.includes(c.type)) ? 1 : 0;
-  }
-
-  return 0;
+  return isShortCircuit(node) || isLetElse(node) ? 1 : 0;
 }
 
 /**
@@ -118,12 +115,9 @@ function getDecisionIncrement(node: Parser.SyntaxNode): number {
 export function calculateCyclomaticComplexity(rootNode: Parser.SyntaxNode): number {
   let complexity = 1;
 
-  /** Accumulates decision-point increments across the subtree. */
-  function walk(node: Parser.SyntaxNode): void {
+  walkSubtree(rootNode, (node) => {
     complexity += getDecisionIncrement(node);
-    for (const child of node.children) walk(child);
-  }
-
-  walk(rootNode);
+    return true;
+  });
   return complexity;
 }

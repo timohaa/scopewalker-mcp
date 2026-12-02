@@ -2,12 +2,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type Parser from "tree-sitter";
 import { findFiles } from "../lib/glob.js";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
-import { detectLanguage, parseCode } from "../lib/treeSitter.js";
+import { countImports, parseCode } from "../lib/treeSitter.js";
+import { analysisLanguage, type GrammarId } from "../lib/treeSitterGrammars.js";
 import {
   type ComplexityMetricsResult,
   complexityMetricsResultSchema,
   type FileComplexity,
-  type SupportedLanguage,
 } from "../types/index.js";
 import type { ToolContext } from "../utils/clientRoots.js";
 import { validatePath } from "../utils/paths.js";
@@ -36,9 +36,7 @@ import {
 } from "./complexityMetricsFunctions.js";
 import {
   walkNode,
-  countParameters,
   countJsxProps,
-  countDependencies,
   calculateCognitiveComplexity,
   findHotspots,
   calculateSummary,
@@ -83,6 +81,7 @@ export function registerComplexityMetricsTool(server: McpServer, context: ToolCo
       if (isDirectory) {
         filePaths = await findFiles({
           cwd: resolvedPath,
+          allowedRoot: pathValidation.allowedRoot,
           includeHidden: args.include_hidden,
           ignorePatterns: args.ignore_patterns,
           extensions: args.extensions,
@@ -114,7 +113,7 @@ export function registerComplexityMetricsTool(server: McpServer, context: ToolCo
         summary,
       };
 
-      return createSuccessResponse(result, { itemCount: limitedFiles.length });
+      return createSuccessResponse(result, { itemCount: result.files.length });
     }
   );
 }
@@ -135,18 +134,13 @@ async function analyzeComplexity(
     mostComplexFunction: null,
   };
 
-  for await (const { fullPath, relativePath, language: byExtension, code } of walkSourceFiles(
-    scan
-  )) {
+  for await (const { relativePath, grammar, language, code } of walkSourceFiles(scan)) {
     try {
-      // walkSourceFiles goes by extension alone, which sends every C++ header to
-      // the C grammar; re-detecting with the source in hand fixes `.h`.
-      const language = detectLanguage(fullPath, code) ?? byExtension;
-      const tree = await parseCode(code, language);
+      const tree = await parseCode(code, grammar);
       if (!tree) continue;
 
       const functions = collectFunctions(tree.rootNode, language);
-      const metrics = await calculateMetrics(tree.rootNode, code, language, functions);
+      const metrics = await calculateMetrics(tree.rootNode, code, grammar, functions);
       const hotspots = findHotspots(tree.rootNode, functions);
       accumulateFunctionStats(functionStats, functions, relativePath);
 
@@ -194,20 +188,16 @@ function accumulateFunctionStats(
 async function calculateMetrics(
   rootNode: Parser.SyntaxNode,
   code: string,
-  language: SupportedLanguage,
+  grammar: GrammarId,
   functions: FunctionAnalysis[]
 ): Promise<FileComplexity["metrics"]> {
   // One pass for every node's subtree depth; calling calculateNestingDepth per
   // node instead re-walked each subtree and dominated the tool's runtime.
+  const language = analysisLanguage(grammar);
   const nestingDepths = collectSubtreeNestingDepths(rootNode, language);
-  const paramCounts: number[] = [];
+  const paramCounts = functions.flatMap((fn) => fn.parameters ?? []);
 
   walkNode(rootNode, (node) => {
-    const params = countParameters(node, language);
-    if (params !== null) {
-      paramCounts.push(params);
-    }
-
     const jsxProps = countJsxProps(node);
     if (jsxProps !== null) {
       paramCounts.push(jsxProps);
@@ -222,7 +212,7 @@ async function calculateMetrics(
   const avgParams =
     paramCounts.length > 0 ? paramCounts.reduce((a, b) => a + b, 0) / paramCounts.length : 0;
 
-  const depCount = await countDependencies(code, language);
+  const depCount = await countImports(code, grammar);
   const cognitive = calculateCognitiveComplexity(rootNode);
 
   return {

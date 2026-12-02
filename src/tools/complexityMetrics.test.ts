@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Parser from "tree-sitter";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type * as TreeSitterModule from "../lib/treeSitter.js";
+import { scratchDir, scratchFiles } from "../testUtils/scratchDir.js";
 import { firstItem, getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { ComplexityMetricsResult, SupportedLanguage } from "../types/index.js";
 import { registerComplexityMetricsTool } from "./complexityMetrics.js";
@@ -30,8 +31,7 @@ let testDir: string;
 const handler = getToolHandler(registerComplexityMetricsTool, "get_complexity_metrics");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-cmplx-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-cmplx-test-"));
 
   await writeFile(
     join(testDir, "nested.ts"),
@@ -134,24 +134,29 @@ describe("output options", () => {
     const response = await handler({ path: testDir, summary_only: true });
     const result = parseContent(response) as ComplexityMetricsResult;
 
-    expect(result.summary.files_analyzed).toBeGreaterThan(0);
+    expect(result.summary.files_analyzed).toBe(3);
     expect(result.files).toHaveLength(0);
+    expect(response.structuredContent).toHaveProperty("_meta.item_count", 0);
+    const limited = await handler({ path: testDir, limit: 1 });
+    expect(limited.structuredContent).toMatchObject({
+      _meta: { item_count: 1 },
+      summary: result.summary,
+    });
   });
 });
 
 describe("edge cases", () => {
   it("handles arrow functions without parameters", async () => {
-    await writeFile(
-      join(testDir, "arrows.ts"),
-      `export const noParams = () => {
+    const dir = await scratchFiles({
+      "arrows.ts": `export const noParams = () => {
   return 42;
 };
 
 export const withParams = (a: number, b: number) => a + b;
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "arrows.ts") });
+    const response = await handler({ path: join(dir, "arrows.ts") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
     // Should not throw, should analyze both functions
@@ -162,9 +167,9 @@ export const withParams = (a: number, b: number) => a + b;
   });
 
   it("counts one parameter for unparenthesized single-param arrows", async () => {
-    await writeFile(join(testDir, "bareArrow.ts"), `export const dbl = x => x * 2;\n`);
+    const dir = await scratchFiles({ "bareArrow.ts": `export const dbl = x => x * 2;\n` });
 
-    const response = await handler({ path: join(testDir, "bareArrow.ts") });
+    const response = await handler({ path: join(dir, "bareArrow.ts") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
     expect(result.files[0]?.metrics.max_parameters).toBe(1);
@@ -182,13 +187,13 @@ export const withParams = (a: number, b: number) => a + b;
     }
   }
   return 0;`;
-    await writeFile(
-      join(testDir, "nestingParity.ts"),
-      `export function declNested(n: number): number {\n${body}\n}\n\n` +
-        `export const arrowNested = (n: number): number => {\n${body}\n};\n`
-    );
+    const dir = await scratchFiles({
+      "nestingParity.ts":
+        `export function declNested(n: number): number {\n${body}\n}\n\n` +
+        `export const arrowNested = (n: number): number => {\n${body}\n};\n`,
+    });
 
-    const response = await handler({ path: join(testDir, "nestingParity.ts") });
+    const response = await handler({ path: join(dir, "nestingParity.ts") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
     // Pre-fix the arrow counted its own node (depth 5) and produced a hotspot
@@ -211,13 +216,13 @@ export const withParams = (a: number, b: number) => a + b;
     }
   }
   return 0;`;
-    await writeFile(
-      join(testDir, "nestingParityDeep.ts"),
-      `export function declDeep(n: number): number {\n${body}\n}\n\n` +
-        `export const arrowDeep = (n: number): number => {\n${body}\n};\n`
-    );
+    const dir = await scratchFiles({
+      "nestingParityDeep.ts":
+        `export function declDeep(n: number): number {\n${body}\n}\n\n` +
+        `export const arrowDeep = (n: number): number => {\n${body}\n};\n`,
+    });
 
-    const response = await handler({ path: join(testDir, "nestingParityDeep.ts") });
+    const response = await handler({ path: join(dir, "nestingParityDeep.ts") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
     const nestingHotspots =
@@ -228,8 +233,7 @@ export const withParams = (a: number, b: number) => a + b;
   });
 
   it("handles empty directory", async () => {
-    const emptyDir = join(testDir, "empty");
-    await mkdir(emptyDir, { recursive: true });
+    const emptyDir = await scratchDir();
 
     const response = await handler({ path: emptyDir });
     const result = parseContent(response) as ComplexityMetricsResult;
@@ -255,7 +259,7 @@ describe("get_complexity_metrics - request limits and path validation", () => {
     const uncapped = parseContent(await handler({ path: testDir })) as ComplexityMetricsResult;
 
     expect(capped.summary.files_analyzed).toBe(uncapped.summary.files_analyzed);
-    expect(capped.summary.files_analyzed).toBeGreaterThan(1);
+    expect(capped.summary.files_analyzed).toBe(3);
   });
 
   it("returns an error response for a path that does not exist", async () => {
@@ -269,16 +273,15 @@ describe("get_complexity_metrics - request limits and path validation", () => {
 
 describe("get_complexity_metrics - resilience", () => {
   it("skips a file that throws during parsing and still reports the rest", async () => {
-    await writeFile(
-      join(testDir, "boom.ts"),
-      `// BOOM\nexport function shouldBeSkipped(): void {}\n`
-    );
+    const dir = await scratchFiles({
+      "boom.ts": `// BOOM\nexport function shouldBeSkipped(): void {}\n`,
+      "ok.ts": `export function kept(flag: boolean): number {\n  return flag ? 1 : 0;\n}\n`,
+    });
 
-    const response = await handler({ path: testDir });
+    const response = await handler({ path: dir });
     expect(response.isError).toBeFalsy();
 
     const result = parseContent(response) as ComplexityMetricsResult;
-    expect(result.files.some((file) => file.path.endsWith("boom.ts"))).toBe(false);
-    expect(result.files.some((file) => file.path.endsWith("nested.ts"))).toBe(true);
+    expect(result.files.map((file) => file.path)).toEqual(["ok.ts"]);
   });
 });
