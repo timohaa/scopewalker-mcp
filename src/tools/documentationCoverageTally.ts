@@ -31,13 +31,30 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
 }
 
 /**
+ * Keeps the first copy of each overload in one file. A declaration and its
+ * definition there share a signature (`int size();` in the class, `int A::size()`
+ * below it), so they are one symbol. C has no overloads and no signatures, which
+ * leaves one copy per name. Records are not functions and all stay.
+ */
+function distinctOverloads(copies: DocSymbol[]): DocSymbol[] {
+  const seen = new Set<string>();
+  return copies.filter((symbol) => {
+    if (symbol.item.type === "class") return true;
+    if (seen.has(symbol.signature)) return false;
+    seen.add(symbol.signature);
+    return true;
+  });
+}
+
+/**
  * Picks the file whose copies of a symbol are reported: the one with the most
- * copies (overloads share a name), preferring a header so the item points at
+ * overloads (they share a name), preferring a header so the item points at
  * the declaration.
  */
 function reportedCopies(group: DocSymbol[]): DocSymbol[] {
   let best: DocSymbol[] = [];
-  for (const [path, copies] of groupBy(group, (symbol) => symbol.item.path)) {
+  for (const [path, fileCopies] of groupBy(group, (symbol) => symbol.item.path)) {
+    const copies = distinctOverloads(fileCopies);
     const beatsBest =
       copies.length > best.length ||
       (copies.length === best.length &&
@@ -81,10 +98,10 @@ function visibleCopies(copies: DocSymbol[]): DocSymbol[] {
 /**
  * Decides how each C/C++ symbol is counted once its group is merged.
  *
- * A header declaration and its `.cpp` definition count once and are documented
- * when either has a doc comment. Overloads share a key, so a group counts as
- * many symbols as its largest single-file copy, all documented when any copy
- * is. That leans toward missing an undocumented overload, never toward a false
+ * A declaration and its definition count once, in one file or across a header
+ * and its `.cpp`, and are documented when either has a doc comment. Overloads
+ * share a key, so a group counts as many symbols as the file with the most
+ * overloads holds, all documented when any copy is. That leans toward missing an undocumented overload, never toward a false
  * report. Only visible copies contribute.
  */
 function countMergedSymbols(symbols: DocSymbol[]): Map<DocSymbol, Counted> {
