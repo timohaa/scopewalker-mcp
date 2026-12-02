@@ -191,31 +191,26 @@ The function pass now reports what it left out: `summary.files_skipped` and
 `max_files` cap kept out of `oversized_functions`. They say nothing about the file-size
 pass, which has no such guard to report.
 
-### Small inventory and coverage gaps
+### Small inventory, dead-code and coverage gaps
 
-**Tools:** `get_code_inventory`, `get_documentation_coverage`
+**Tools:** `get_code_inventory`, `find_dead_code`, `get_documentation_coverage`
 
 - Ruby: in `if cond; private :secret; end`, `secret` stays public in the inventory. This is
   intentional, because the call may never run.
-- TypeScript: `declare function f(): void` is not listed in the inventory.
-- Documentation coverage: an anonymous `typedef struct { ... } Point;` is not counted. A
-  top-level `const` on a C++ pointer parameter (`int* const p` versus `int* p`) yields
-  different signatures.
+- TypeScript: an unreferenced overloaded function is not reported as dead code, because its
+  overload signatures count as references to its name.
+- Documentation coverage: an anonymous record whose typedef declares only a pointer or array
+  (`typedef struct { ... } *Handle;`) is not counted.
+- Documentation coverage: C++ overloads in one file that differ only in return type or
+  template parameters count once.
 
-### Prop drilling misses some forwarding and shadowing forms
+### Prop drilling treats a Python name as the parameter again after its rebinding statement
 
 **Tools:** `get_prop_drilling`
 
-- A TypeScript angle-bracket assertion, as in `g(<T>x)`, is not seen as forwarding `x`.
-- A Java `instanceof` pattern variable and a Python `match` capture pattern do not shadow a
-  parameter of the same name.
-
-### Irrefutable Python `match` arms add to cyclomatic complexity
-
-**Tools:** `get_complexity_metrics`
-
-Each of `case y:`, `case _ as y:`, `case (_):` and `case _ | _:` adds 1, although the arm
-always matches. Only a bare `case _:` is free.
+Inside the parameter's own function, a `for`, `with`, `except` or `match` capture target hides
+the parameter only for the length of its statement or `case` clause. A call after that
+statement that passes the name is reported as forwarding the parameter.
 
 ### Tokei reports for a single-file target use the absolute native path
 
