@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyze } from "./tokei.js";
 
-// tokei.ts spawns the process directly, so the mock must be hoisted above the import.
+// Hoist the subprocess mock before the adapter loads its collector.
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
@@ -41,7 +41,7 @@ afterEach(() => {
 
 describe("analyze - failure paths: spawn and parse errors", () => {
   it("reports a missing tokei binary as TOOL_NOT_AVAILABLE with install instructions", async () => {
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     fakeChild.emit("error", Object.assign(new Error("spawn tokei ENOENT"), { code: "ENOENT" }));
 
     const result = await promise;
@@ -54,7 +54,7 @@ describe("analyze - failure paths: spawn and parse errors", () => {
   });
 
   it("reports a non-ENOENT spawn error as PARSE_ERROR and logs it", async () => {
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     fakeChild.emit("error", Object.assign(new Error("boom"), { code: "EACCES" }));
 
     const result = await promise;
@@ -67,7 +67,7 @@ describe("analyze - failure paths: spawn and parse errors", () => {
   });
 
   it("reports unparseable stdout as PARSE_ERROR", async () => {
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     fakeChild.stdout.emit("data", Buffer.from("not json"));
     fakeChild.emit("close", 0);
 
@@ -82,7 +82,7 @@ describe("analyze - failure paths: spawn and parse errors", () => {
   it("treats a non-Error rejection as PARSE_ERROR rather than a missing binary", async () => {
     // Exercises the isExecError type guard's false arm: without the Error
     // instance check, reading .code off a non-Error would misclassify this.
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     fakeChild.emit("error", "something threw a string");
 
     const result = await promise;
@@ -96,7 +96,7 @@ describe("analyze - failure paths: spawn and parse errors", () => {
 
 describe("analyze - failure paths: process outcome errors", () => {
   it("reports a non-zero exit as PARSE_ERROR", async () => {
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     fakeChild.stderr.emit("data", Buffer.from("tokei blew up"));
     fakeChild.emit("close", 1);
 
@@ -109,7 +109,7 @@ describe("analyze - failure paths: process outcome errors", () => {
   });
 
   it("reports oversized output with a structured error naming the cause and a fix", async () => {
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
     // One chunk over the 512MB guard; its declared .length is enough to trip
     // the running byte counter without actually allocating that much memory.
     const oversized = { length: 512 * 1024 * 1024 + 1 } as Buffer;
@@ -129,7 +129,7 @@ describe("analyze - failure paths: process outcome errors", () => {
 
   it("reports a timeout with a structured error naming the cause and a fix", async () => {
     vi.useFakeTimers();
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
 
     await vi.advanceTimersByTimeAsync(30_000);
     fakeChild.emit("close", null, "SIGKILL");
@@ -149,7 +149,7 @@ describe("analyze - failure paths: process outcome errors", () => {
 describe("analyze - timeout handling", () => {
   it("kills the process with SIGKILL on timeout", async () => {
     vi.useFakeTimers();
-    const promise = analyze("/some/path");
+    const promise = analyze(process.cwd(), { isDirectory: true });
 
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fakeChild.kill).toHaveBeenCalledWith("SIGKILL");

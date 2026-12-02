@@ -1,7 +1,9 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { delimiter, join, relative } from "node:path";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { scratchDir } from "../testUtils/scratchDir.js";
+import { DEFAULT_IGNORE_PATTERNS } from "./glob.js";
 import type { TokeiOutput } from "./tokei.js";
 import { analyze } from "./tokei.js";
 
@@ -13,8 +15,7 @@ function reportNames(data: TokeiOutput): string[] {
 }
 
 beforeAll(async () => {
-  const tempPath = join(tmpdir(), `scopewalker-tokei-test-${String(Date.now())}`);
-  await mkdir(tempPath, { recursive: true });
+  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-tokei-test-"));
   testDir = await realpath(tempPath);
 
   await writeFile(join(testDir, "component.tsx"), "export const App = () => <div />;\n");
@@ -34,7 +35,7 @@ afterAll(async () => {
 
 describe("analyze - extension filtering", () => {
   it("maps tsx to tokei's TSX language and returns its entries", async () => {
-    const result = await analyze(testDir, { extensions: ["tsx"] });
+    const result = await analyze(testDir, { isDirectory: true, extensions: ["tsx"] });
     expect(result.success).toBe(true);
     if (result.success) {
       const names = reportNames(result.data);
@@ -45,7 +46,7 @@ describe("analyze - extension filtering", () => {
   });
 
   it("maps jsx to tokei's JSX language and returns its entries", async () => {
-    const result = await analyze(testDir, { extensions: ["jsx"] });
+    const result = await analyze(testDir, { isDirectory: true, extensions: ["jsx"] });
     expect(result.success).toBe(true);
     if (result.success) {
       const names = reportNames(result.data);
@@ -55,7 +56,7 @@ describe("analyze - extension filtering", () => {
   });
 
   it("passes unmapped extensions through so only matching files are counted", async () => {
-    const result = await analyze(testDir, { extensions: ["zig"] });
+    const result = await analyze(testDir, { isDirectory: true, extensions: ["zig"] });
     expect(result.success).toBe(true);
     if (result.success) {
       const names = reportNames(result.data);
@@ -66,7 +67,7 @@ describe("analyze - extension filtering", () => {
   });
 
   it("returns an empty result for an unrecognized extension instead of all languages", async () => {
-    const result = await analyze(testDir, { extensions: ["nosuchlang"] });
+    const result = await analyze(testDir, { isDirectory: true, extensions: ["nosuchlang"] });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(reportNames(result.data)).toHaveLength(0);
@@ -76,8 +77,12 @@ describe("analyze - extension filtering", () => {
 
 describe("analyze - hidden files and exclude patterns", () => {
   it("counts hidden files only when includeHidden is set", async () => {
-    const withHidden = await analyze(testDir, { extensions: ["ts"], includeHidden: true });
-    const withoutHidden = await analyze(testDir, { extensions: ["ts"] });
+    const withHidden = await analyze(testDir, {
+      isDirectory: true,
+      extensions: ["ts"],
+      includeHidden: true,
+    });
+    const withoutHidden = await analyze(testDir, { isDirectory: true, extensions: ["ts"] });
     expect(withHidden.success).toBe(true);
     expect(withoutHidden.success).toBe(true);
     if (withHidden.success && withoutHidden.success) {
@@ -89,17 +94,79 @@ describe("analyze - hidden files and exclude patterns", () => {
   });
 
   it("drops files under every exclude pattern", async () => {
-    const all = await analyze(testDir, { extensions: ["ts"] });
-    const filtered = await analyze(testDir, { extensions: ["ts"], exclude: ["dist", "vendor"] });
+    const all = await analyze(testDir, { isDirectory: true, extensions: ["ts"] });
+    const filtered = await analyze(testDir, {
+      isDirectory: true,
+      extensions: ["ts"],
+      exclude: ["dist", "vendor"],
+    });
     expect(all.success).toBe(true);
     expect(filtered.success).toBe(true);
     if (all.success && filtered.success) {
-      const relative = (data: TokeiOutput): string[] =>
-        reportNames(data)
-          .map((name) => name.slice(testDir.length + 1))
-          .sort();
-      expect(relative(all.data)).toEqual(["dist/bundle.ts", "util.ts", "vendor/lib.ts"]);
-      expect(relative(filtered.data)).toEqual(["util.ts"]);
+      expect(reportNames(all.data).sort()).toEqual([
+        join(testDir, "dist/bundle.ts"),
+        join(testDir, "util.ts"),
+        join(testDir, "vendor/lib.ts"),
+      ]);
+      expect(reportNames(filtered.data)).toEqual([join(testDir, "util.ts")]);
     }
   });
+});
+
+it.each(["repo", "build/repo"])("anchors excludes to the scan root at %s", async (location) => {
+  const root = join(await realpath(await scratchDir()), location);
+  for (const dir of ["src", "src/tools", "other/src/tools", "vendor"]) {
+    await mkdir(join(root, dir), { recursive: true });
+    await copyFile(join(testDir, "util.ts"), join(root, dir, "file.ts"));
+  }
+  const result = await analyze(root, {
+    isDirectory: true,
+    exclude: [...DEFAULT_IGNORE_PATTERNS, "src/tools"],
+  });
+  expect(result.success).toBe(true);
+  if (result.success) {
+    expect(reportNames(result.data).sort()).toEqual([
+      join(root, "other/src/tools/file.ts"),
+      join(root, "src/file.ts"),
+    ]);
+  }
+});
+
+it("identifies a missing scan directory", async () => {
+  const path = join(testDir, "missing");
+  expect(await analyze(path, { isDirectory: true })).toMatchObject({
+    success: false,
+    error: { error: { code: "PATH_NOT_FOUND", path } },
+  });
+});
+
+it("resolves relative PATH entries from the server working directory", async () => {
+  const directories = (process.env.PATH ?? "").split(delimiter);
+  vi.stubEnv("PATH", directories.map((dir) => relative(process.cwd(), dir)).join(delimiter));
+  try {
+    const result = await analyze(join(testDir, "util.ts"), { isDirectory: false });
+    expect(result).toMatchObject({
+      success: true,
+      data: { TypeScript: { reports: [{ name: join(testDir, "util.ts") }] } },
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("passes leading-hyphen patterns and extensions as literal option values", async () => {
+  const dir = await realpath(await scratchDir());
+  await writeFile(join(dir, "-drop.js"), "const hidden = true;\n");
+  await writeFile(join(dir, "keep.js"), "const visible = true;\n");
+  await writeFile(join(dir, "other.cjs"), "const sibling = true;\n");
+  const kept = await analyze(dir, {
+    isDirectory: true,
+    extensions: [".JS"],
+    exclude: ["-drop.js"],
+  });
+  if (!kept.success) throw new Error(JSON.stringify(kept.error));
+  expect(reportNames(kept.data)).toEqual([join(dir, "keep.js")]);
+  const empty = await analyze(dir, { isDirectory: true, extensions: ["-unknown"] });
+  if (!empty.success) throw new Error(JSON.stringify(empty.error));
+  expect(reportNames(empty.data)).toEqual([]);
 });

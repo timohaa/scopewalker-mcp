@@ -6,7 +6,6 @@
  * applied uniformly instead of being duplicated (and drifting) per tool.
  * Parameters shared by every tool also carry their description here.
  */
-import { isAbsolute } from "node:path";
 import { z } from "zod";
 
 export const MAX_FILES_CEILING = 10_000;
@@ -15,21 +14,13 @@ export const LIMIT_CEILING = 5_000;
 export const MAX_ARRAY_LENGTH = 100;
 export const MAX_PATTERN_LENGTH = 512;
 
-/**
- * An ignore pattern is matched as a glob relative to the scanned directory,
- * both by the `ignore` package (src/lib/glob.ts) and as a tokei `-e` flag
- * (src/lib/tokei.ts). A filesystem-absolute pattern (or an unexpanded `~`)
- * can never match those relative paths, so it silently excludes nothing
- * instead of doing what the caller expects.
- */
+/** A single leading slash anchors a gitignore pattern to the scan root. */
 function isUnusablePattern(pattern: string): boolean {
-  return isAbsolute(pattern) || pattern.startsWith("~");
+  return /^(?:~|[a-z]:[\\/]|[\\/]{2})/i.test(pattern);
 }
 
 const RELATIVE_PATTERN_MESSAGE =
-  'ignore_patterns must be relative to the scanned path, not absolute (e.g. "vendor" or ' +
-  '"**/vendor/**", not "/Users/you/project/vendor" or "~/project/vendor"); an absolute ' +
-  "pattern never matches and would silently exclude nothing.";
+  "Use scan-relative gitignore patterns such as /generated/ or *.log. Home, drive and UNC paths are unsupported.";
 
 /** Positive integer capped at `max`; optional so omitting it keeps each tool's own default. */
 export const boundedInt = (max: number): z.ZodOptional<z.ZodNumber> =>
@@ -45,6 +36,7 @@ export const limitSchema = boundedInt(LIMIT_CEILING);
 
 export const pathSchema = z
   .string()
+  .min(1)
   .describe("File or directory to analyze; must be inside the allowed roots");
 
 export const includeHiddenSchema = z
@@ -68,7 +60,7 @@ export const ignorePatternsSchema = z
   .optional()
   .describe("Extra gitignore-style patterns to exclude, relative to path");
 
-/** Entries feed a fast-glob brace pattern, so only plain extension tokens are allowed. */
+/** Extension filters accept literal suffixes with an optional leading dot. */
 export const extensionsSchema = z
   .array(
     z

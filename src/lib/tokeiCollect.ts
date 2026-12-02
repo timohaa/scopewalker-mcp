@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
 import { createError } from "../utils/errors.js";
 import type { TokeiAnalysisResult, TokeiOutput } from "./tokei.js";
 
@@ -36,13 +38,29 @@ function isExecError(err: unknown): err is ExecError {
   return err instanceof Error;
 }
 
+/** Locates the CLI on the server's PATH before the child changes directories. */
+function findTokeiExecutable(): string | undefined {
+  const name = process.platform === "win32" ? "tokei.exe" : "tokei";
+  const searchPath = process.env.PATH ?? (process.platform === "win32" ? "" : "/usr/bin:/bin");
+  for (const directory of searchPath.split(delimiter)) {
+    const candidate = resolve(directory, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // Continue searching when this entry has no accessible executable.
+    }
+  }
+  return undefined;
+}
+
 /**
  * Spawns tokei and collects its stdout/stderr, classifying how the process
  * ended (clean exit, ENOENT, spawn error, output-size guard, or timeout).
  * Does not throw; all outcomes are reported via the returned cause so the
  * caller can map them to a structured {@link TokeiAnalysisResult}.
  */
-export function collectTokeiOutput(args: string[]): Promise<TokeiCollectResult> {
+export function collectTokeiOutput(args: string[], cwd: string): Promise<TokeiCollectResult> {
   return new Promise<TokeiCollectResult>((resolve) => {
     let settled = false;
     let stdoutBytes = 0;
@@ -51,7 +69,12 @@ export function collectTokeiOutput(args: string[]): Promise<TokeiCollectResult> 
     let stderrText = "";
     const chunks: Buffer[] = [];
 
-    const child = spawn("tokei", args, { killSignal: "SIGKILL" });
+    const executable = findTokeiExecutable();
+    if (executable === undefined) {
+      resolve({ stdout: Buffer.alloc(0), stderrText, cause: "enoent", exitCode: null });
+      return;
+    }
+    const child = spawn(executable, args, { cwd, killSignal: "SIGKILL" });
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -121,10 +144,31 @@ export function collectTokeiOutput(args: string[]): Promise<TokeiCollectResult> 
   });
 }
 
+/** Resolves tokei report names against the child process working directory. */
+function parseReports(stdout: Buffer, cwd: string): TokeiOutput {
+  const data = JSON.parse(stdout.toString("utf-8")) as TokeiOutput;
+  for (const language of Object.values(data)) {
+    for (const report of language.reports) {
+      report.name = resolve(cwd, report.name);
+    }
+  }
+  return data;
+}
+
 /** Maps a {@link TokeiCollectResult} to the public analyze() result, preserving prior error messages/logging. */
-export function toAnalysisResult(result: TokeiCollectResult, path: string): TokeiAnalysisResult {
+export function toAnalysisResult(
+  result: TokeiCollectResult,
+  path: string,
+  cwd: string
+): TokeiAnalysisResult {
   switch (result.cause) {
     case "enoent":
+      if (!existsSync(cwd)) {
+        return {
+          success: false,
+          error: createError("PATH_NOT_FOUND", `Path does not exist: ${path}`, { path }),
+        };
+      }
       return {
         success: false,
         error: createError(
@@ -174,8 +218,7 @@ export function toAnalysisResult(result: TokeiCollectResult, path: string): Toke
 
     case "success":
       try {
-        const data = JSON.parse(result.stdout.toString("utf-8")) as TokeiOutput;
-        return { success: true, data };
+        return { success: true, data: parseReports(result.stdout, cwd) };
       } catch (err) {
         console.error("tokei error:", err);
         return {

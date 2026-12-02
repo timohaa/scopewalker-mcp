@@ -1,4 +1,6 @@
-import type { ErrorResponse } from "../types/index.js";
+import { basename, dirname, relative } from "node:path";
+import type { ErrorResponse, LineStats } from "../types/index.js";
+import { matchesExtension, normalizeExtensions } from "./extensions.js";
 import { collectTokeiOutput, toAnalysisResult } from "./tokeiCollect.js";
 
 // Tokei JSON output structure
@@ -11,16 +13,45 @@ export interface TokeiLanguageStats {
 
 export interface TokeiFileReport {
   name: string;
-  stats: {
-    blanks: number;
-    code: number;
-    comments: number;
-  };
+  stats: ReportStats;
+}
+
+interface ReportStats {
+  blanks: number;
+  code: number;
+  comments: number;
+  blobs?: Record<string, ReportStats>;
+}
+
+/** Sums the host lines and each embedded language in a physical file. */
+function countReportLines(stats: ReportStats): LineStats {
+  let { blanks, code, comments } = stats;
+  for (const blob of Object.values(stats.blobs ?? {})) {
+    const child = countReportLines(blob);
+    blanks += child.blank;
+    code += child.code;
+    comments += child.comment;
+  }
+  return { total: blanks + code + comments, code, blank: blanks, comment: comments };
+}
+
+/** Yields one host file per report, including lines of embedded languages. */
+export function* fileReports(
+  data: TokeiOutput,
+  base: string
+): Generator<{ name: string; path: string; lines: LineStats }> {
+  for (const language of Object.values(data)) {
+    for (const { name, stats } of language.reports) {
+      yield { name, path: relative(base, name) || name, lines: countReportLines(stats) };
+    }
+  }
 }
 
 export type TokeiOutput = Record<string, TokeiLanguageStats>;
 
 export interface TokeiOptions {
+  isDirectory: boolean;
+  maxDepth?: number | undefined;
   extensions?: string[] | undefined;
   exclude?: string[] | undefined;
   includeHidden?: boolean | undefined;
@@ -126,13 +157,21 @@ export type TokeiAnalysisResult = TokeiResult | TokeiError;
  * with a clear, structured error (output size or timeout) instead of a
  * generic maxBuffer crash.
  */
-export async function analyze(
-  path: string,
-  options: TokeiOptions = {}
-): Promise<TokeiAnalysisResult> {
-  const args = buildArgs(path, options);
-  const result = await collectTokeiOutput(args);
-  return toAnalysisResult(result, path);
+export async function analyze(path: string, options: TokeiOptions): Promise<TokeiAnalysisResult> {
+  // Tokei matches exclusions against the supplied target and its descendants.
+  const cwd = options.isDirectory ? path : dirname(path);
+  const target = options.isDirectory ? "." : `./${basename(path)}`;
+  const result = await collectTokeiOutput(buildArgs(target, options), cwd);
+  const analysis = toAnalysisResult(result, path, cwd);
+  if (analysis.success && options.extensions !== undefined) {
+    const extensions = normalizeExtensions(options.extensions);
+    for (const language of Object.values(analysis.data)) {
+      language.reports = language.reports.filter((report) =>
+        matchesExtension(report.name, extensions)
+      );
+    }
+  }
+  return analysis;
 }
 
 /** Builds CLI arguments for tokei invocation. */
@@ -142,14 +181,18 @@ function buildArgs(path: string, options: TokeiOptions): string[] {
   if (options.extensions !== undefined && options.extensions.length > 0) {
     // Always pass -t when the caller supplied extensions; omitting it would
     // return counts for every language instead of the requested subset.
-    const languages = extensionsToLanguages(options.extensions);
-    args.push("-t", languages.join(","));
+    const languages = extensionsToLanguages(normalizeExtensions(options.extensions));
+    args.push(`--types=${languages.join(",")}`);
   }
 
   if (options.exclude !== undefined && options.exclude.length > 0) {
     for (const pattern of options.exclude) {
-      args.push("-e", pattern);
+      args.push(`--exclude=${pattern}`);
     }
+  }
+
+  if (options.isDirectory && options.maxDepth !== undefined) {
+    args.push(`--exclude=/${"*/".repeat(options.maxDepth)}`);
   }
 
   if (options.includeHidden === true) {

@@ -1,6 +1,5 @@
-import { relative } from "node:path";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
-import type { TokeiOutput } from "../lib/tokei.js";
+import { fileReports, type TokeiOutput } from "../lib/tokei.js";
 import { detectLanguage, getFunctions } from "../lib/treeSitter.js";
 import type { CheckThresholdsResult, OversizedFile, OversizedFunction } from "../types/index.js";
 
@@ -43,20 +42,10 @@ export function findOversizedFiles(
   const oversizedFiles: OversizedFile[] = [];
   const fileLineCounts = new Map<string, number>();
 
-  for (const languageStats of Object.values(tokeiData)) {
-    for (const report of languageStats.reports) {
-      const totalLines = report.stats.blanks + report.stats.code + report.stats.comments;
-      const relativePath = relative(basePath, report.name) || report.name;
-      fileLineCounts.set(report.name, totalLines);
-
-      if (totalLines > maxFileLines) {
-        oversizedFiles.push({
-          path: relativePath,
-          lines: totalLines,
-          exceeds_by: totalLines - maxFileLines,
-        });
-      }
-    }
+  for (const { name, path, lines } of fileReports(tokeiData, basePath)) {
+    fileLineCounts.set(name, lines.total);
+    if (lines.total > maxFileLines)
+      oversizedFiles.push({ path, lines: lines.total, exceeds_by: lines.total - maxFileLines });
   }
 
   return { oversizedFiles, fileLineCounts };
@@ -78,9 +67,9 @@ export async function findOversizedFunctions(
   let totalFunctions = 0;
   let filesScanned = 0;
 
-  for await (const { relativePath, language, code } of walkSourceFiles(scan)) {
+  for await (const { relativePath, grammar, code } of walkSourceFiles(scan)) {
     filesScanned++;
-    const functions = await getFunctions(code, language);
+    const functions = await getFunctions(code, grammar);
     totalFunctions += functions.length;
 
     for (const fn of functions) {

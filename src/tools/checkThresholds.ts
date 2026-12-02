@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { matchesExtension, normalizeExtensions } from "../lib/extensions.js";
 import { findFiles, DEFAULT_IGNORE_PATTERNS } from "../lib/glob.js";
 import { analyze } from "../lib/tokei.js";
 import { checkThresholdsResultSchema } from "../types/index.js";
@@ -68,9 +69,10 @@ export function registerCheckThresholdsTool(server: McpServer, context: ToolCont
       const maxFileLines = args.max_file_lines ?? DEFAULT_MAX_FILE_LINES;
       const maxFunctionLines = args.max_function_lines ?? DEFAULT_MAX_FUNCTION_LINES;
 
-      const extensions = args.extensions?.map((e) => (e.startsWith(".") ? e.slice(1) : e));
       const tokeiResult = await analyze(resolvedPath, {
-        extensions,
+        isDirectory,
+        maxDepth: args.max_depth,
+        extensions: args.extensions,
         exclude: [...DEFAULT_IGNORE_PATTERNS, ...(args.ignore_patterns ?? [])],
         includeHidden: args.include_hidden,
       });
@@ -88,12 +90,15 @@ export function registerCheckThresholdsTool(server: McpServer, context: ToolCont
       const filePaths = isDirectory
         ? await findFiles({
             cwd: resolvedPath,
+            allowedRoot: pathValidation.allowedRoot,
             includeHidden: args.include_hidden,
             ignorePatterns: args.ignore_patterns,
             extensions: args.extensions,
             maxDepth: args.max_depth,
           })
-        : [resolvedPath];
+        : [resolvedPath].filter((path) =>
+            matchesExtension(path, normalizeExtensions(args.extensions))
+          );
 
       const { oversizedFunctions, totalFunctions, filesSkipped } = await findOversizedFunctions(
         { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },

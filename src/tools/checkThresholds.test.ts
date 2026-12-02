@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
@@ -18,8 +18,7 @@ const handler = getToolHandler(registerCheckThresholdsTool, "check_thresholds");
 const analyzeMock = vi.mocked(analyze);
 
 beforeAll(async () => {
-  const tempPath = join(tmpdir(), `scopewalker-thresh-test-${String(Date.now())}`);
-  await mkdir(tempPath, { recursive: true });
+  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-thresh-test-"));
   testDir = await realpath(tempPath);
 
   await writeFile(
@@ -132,12 +131,11 @@ describe("violation detection", () => {
     );
   });
 
-  it("strips a leading dot from extensions before forwarding to the analyzer", async () => {
-    await handler({ path: testDir, extensions: [".ts", "js"] });
-    expect(analyzeMock).toHaveBeenCalledWith(
-      testDir,
-      expect.objectContaining({ extensions: ["ts", "js"] })
-    );
+  it.each([".TS", "ts"])("selects only TypeScript files with %s", async (extension) => {
+    const response = await handler({ path: testDir, extensions: [extension] });
+    const result = parseContent(response) as CheckThresholdsResult;
+    expect(result.summary.files_checked).toBe(3);
+    expect(result.summary.functions_checked).toBe(2);
   });
 });
 
@@ -151,8 +149,7 @@ describe("function-pass skip reporting (M10)", () => {
   });
 
   it("reports files_skipped and scan_complete=false when the 1MB guard drops a file", async () => {
-    const dir = join(tmpdir(), `scopewalker-thresh-huge-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    const dir = await mkdtemp(join(tmpdir(), "scopewalker-thresh-huge-"));
     const resolvedDir = await realpath(dir);
     const hugeFilePath = join(resolvedDir, "huge.ts");
     // A single-function file over the 1MB AST size guard, so walkSourceFiles

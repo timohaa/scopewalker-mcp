@@ -49,12 +49,9 @@ describe("ignorePatternsSchema", () => {
     expect(ignorePatternsSchema.safeParse(patterns).success).toBe(false);
   });
 
-  it("rejects an absolute path instead of silently matching nothing (L5)", () => {
+  it("accepts a slash-anchored multi-segment pattern", () => {
     const result = ignorePatternsSchema.safeParse(["/Users/you/project/vendor"]);
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.issues[0]?.message).toContain("relative");
-    }
+    expect(result.success).toBe(true);
   });
 
   it("rejects an unexpanded ~ home-directory pattern", () => {
@@ -79,3 +76,10 @@ describe("extensionsSchema", () => {
     expect(extensionsSchema.safeParse(["ts,../x"]).success).toBe(false);
   });
 });
+
+it.each(["C:/project/vendor", "C:\\project\\vendor", "\\\\server\\share", "//server/share"])(
+  "rejects filesystem pattern %s",
+  (pattern) => {
+    expect(ignorePatternsSchema.safeParse([pattern]).success).toBe(false);
+  }
+);

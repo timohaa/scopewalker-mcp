@@ -1,8 +1,7 @@
-import { relative } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DEFAULT_IGNORE_PATTERNS } from "../lib/glob.js";
-import { analyze } from "../lib/tokei.js";
+import { analyze, fileReports } from "../lib/tokei.js";
 import {
   type FileLineCount,
   type LineCountsResult,
@@ -62,10 +61,9 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
       const { resolvedPath, isDirectory } = pathValidation;
 
       // The tokei adapter maps bare extensions (e.g. "ts") to CLI language names.
-      const extensions = args.extensions?.map((e) => (e.startsWith(".") ? e.slice(1) : e));
-
       const tokeiResult = await analyze(resolvedPath, {
-        extensions,
+        isDirectory,
+        extensions: args.extensions,
         exclude: [...DEFAULT_IGNORE_PATTERNS, ...(args.ignore_patterns ?? [])],
         includeHidden: args.include_hidden,
       });
@@ -74,7 +72,10 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
         return createErrorResponse(tokeiResult.error);
       }
 
-      let files = transformTokeiOutput(tokeiResult.data, resolvedPath);
+      let files = Array.from(fileReports(tokeiResult.data, resolvedPath), ({ path, lines }) => ({
+        path,
+        lines,
+      }));
 
       if (args.grep !== undefined && args.grep !== "") {
         const pattern = args.grep.toLowerCase();
@@ -95,38 +96,6 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
       return createSuccessResponse(result, { itemCount: limitedFiles.length });
     }
   );
-}
-
-/**
- * Transforms tokei output (grouped by language) to flat file list.
- */
-function transformTokeiOutput(
-  tokeiOutput: Record<
-    string,
-    { reports: { name: string; stats: { blanks: number; code: number; comments: number } }[] }
-  >,
-  basePath: string
-): FileLineCount[] {
-  const files: FileLineCount[] = [];
-
-  for (const languageStats of Object.values(tokeiOutput)) {
-    for (const report of languageStats.reports) {
-      const relativePath = relative(basePath, report.name) || report.name;
-      const { blanks, code, comments } = report.stats;
-
-      files.push({
-        path: relativePath,
-        lines: {
-          total: blanks + code + comments,
-          code,
-          blank: blanks,
-          comment: comments,
-        },
-      });
-    }
-  }
-
-  return files;
 }
 
 /** Sorts file results by line count or name. */
