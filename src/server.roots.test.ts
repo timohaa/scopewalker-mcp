@@ -30,14 +30,17 @@ afterAll(async () => {
 });
 
 /** Connects a client that declares the roots capability and answers roots/list. */
-async function connectWithRoots(roots: { current: string[] }): Promise<Client> {
+async function connectWithRoots(
+  roots: { current: string[] },
+  toUri = (dir: string): string => pathToFileURL(dir).href
+): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const connected = new Client(
     { name: "roots-test", version: "0.0.0" },
     { capabilities: { roots: { listChanged: true } } }
   );
   connected.setRequestHandler(ListRootsRequestSchema, () => ({
-    roots: roots.current.map((dir) => ({ uri: pathToFileURL(dir).href })),
+    roots: roots.current.map((dir) => ({ uri: toUri(dir) })),
   }));
   await Promise.all([createServer().connect(serverTransport), connected.connect(clientTransport)]);
   return connected;
@@ -83,6 +86,35 @@ describe("client roots", () => {
 
     expect(await errorCodeFor(client, process.cwd())).toBeUndefined();
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining("client roots"), expect.anything());
+  });
+
+  it.each([
+    "file:///foo%2Fbar",
+    "file://invalid host/bar",
+    ...(process.platform === "win32" ? [] : ["file://remote-host/foo"]),
+  ])("uses default roots when the client shares %s", async (uri) => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    client = await connectWithRoots({ current: [uri] }, (value) => value);
+
+    expect(await errorCodeFor(client, process.cwd())).toBeUndefined();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("client roots"), expect.any(Error));
+  });
+
+  it("recovers from an invalid URI in a roots update", async () => {
+    const roots = { current: [pathToFileURL(rootA).href] };
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    client = await connectWithRoots(roots, (uri) => uri);
+    expect(await errorCodeFor(client, process.cwd())).toBe("PERMISSION_DENIED");
+
+    roots.current.push("file:///foo%2Fbar");
+    await client.sendRootsListChanged();
+    expect(await errorCodeFor(client, process.cwd())).toBeUndefined();
+    expect(stderr).toHaveBeenCalledTimes(1);
+
+    roots.current = [pathToFileURL(rootB).href];
+    await client.sendRootsListChanged();
+    expect(await errorCodeFor(client, rootB)).toBeUndefined();
+    expect(await errorCodeFor(client, rootA)).toBe("PERMISSION_DENIED");
   });
 
   it("lets SCOPEWALKER_ALLOWED_ROOTS override the client's roots", async () => {

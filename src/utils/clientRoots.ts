@@ -25,13 +25,13 @@ export function trackClientRoots(server: McpServer): ToolContext {
 
   /** Starts a roots/list request; handlers then await this latest fetch. */
   const refresh = (): void => {
-    current = server.server.listRoots().then(
-      ({ roots }) => toLocalPaths(roots),
-      (error: unknown) => {
+    current = server.server
+      .listRoots()
+      .then(({ roots }) => toLocalPaths(roots))
+      .catch((error: unknown) => {
         console.error("Could not list client roots; using the default roots:", error);
         return undefined;
-      }
-    );
+      });
   };
 
   server.server.oninitialized = (): void => {
