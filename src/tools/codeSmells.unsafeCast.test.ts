@@ -17,85 +17,45 @@ afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
 });
 
-describe("get_code_smells - unsafe_cast detection - patterns", () => {
-  it("detects 'as unknown as' pattern", async () => {
-    await writeFile(
-      join(testDir, "unsafe_casts.ts"),
-      `interface Foo { x: number }
-interface Bar { y: string }
+it.each([
+  [
+    "each 'as unknown as' chain",
+    "unsafe_casts.ts",
+    `interface Foo { x: number }\ninterface Bar { y: string }\n\nfunction convert(foo: Foo): Bar {\n  return foo as unknown as Bar;\n}\n\nconst value = someObj as unknown as SomeType;\n`,
+    [5, 8],
+  ],
+  [
+    "an 'as any as' chain",
+    "any_casts.ts",
+    `function unsafeCast(x: string): number {\n  return x as any as number;\n}\n`,
+    [2],
+  ],
+  [
+    "no 'as' chain whose inner type is neither unknown nor any",
+    "array_type_cast.ts",
+    `const x = foo as string[] as Bar;\n`,
+    [],
+  ],
+  [
+    "a chain whose intermediate type is parenthesized, but no parenthesized union",
+    "parenthesized_casts.ts",
+    `const a = x as (unknown) as string;\nconst b = x as ((any)) as T;\nconst c = x as (unknown | null) as T;\nconst d = x as (/* why */ unknown) as T;\n`,
+    [1, 2, 4],
+  ],
+  [
+    "no simple as expression",
+    "safe_casts.ts",
+    `interface Animal { name: string }\ninterface Dog extends Animal { breed: string }\n\nconst dog: Dog = { name: "Rex", breed: "German Shepherd" };\nconst animal = dog as Animal; // This is a safe upcast\nconst str = "hello" as string; // Simple assertion\n`,
+    [],
+  ],
+])("get_code_smells reports %s as unsafe_cast", async (_case, file, code, lines) => {
+  const path = join(testDir, file);
+  await writeFile(path, code);
 
-function convert(foo: Foo): Bar {
-  return foo as unknown as Bar;
-}
+  const result = parseContent(await handler({ path, types: ["unsafe_cast"] })) as CodeSmellsResult;
 
-const value = someObj as unknown as SomeType;
-`
-    );
-
-    const response = await handler({
-      path: join(testDir, "unsafe_casts.ts"),
-      types: ["unsafe_cast"],
-    });
-    const result = parseContent(response) as CodeSmellsResult;
-
-    expect(result.summary.by_type.unsafe_cast).toBe(2);
-    expect(result.files.length).toBe(1);
-  });
-
-  it("detects 'as any as' pattern", async () => {
-    await writeFile(
-      join(testDir, "any_casts.ts"),
-      `function unsafeCast(x: string): number {
-  return x as any as number;
-}
-`
-    );
-
-    const response = await handler({
-      path: join(testDir, "any_casts.ts"),
-      types: ["unsafe_cast"],
-    });
-    const result = parseContent(response) as CodeSmellsResult;
-
-    expect(result.summary.by_type.unsafe_cast).toBe(1);
-  });
-
-  it("does not detect 'as' chains where the inner type isn't unknown or any", async () => {
-    await writeFile(
-      join(testDir, "array_type_cast.ts"),
-      `const x = foo as string[] as Bar;
-`
-    );
-
-    const response = await handler({
-      path: join(testDir, "array_type_cast.ts"),
-      types: ["unsafe_cast"],
-    });
-    const result = parseContent(response) as CodeSmellsResult;
-
-    expect(result.summary.by_type.unsafe_cast).toBe(0);
-  });
-
-  it("does not detect simple as expressions", async () => {
-    await writeFile(
-      join(testDir, "safe_casts.ts"),
-      `interface Animal { name: string }
-interface Dog extends Animal { breed: string }
-
-const dog: Dog = { name: "Rex", breed: "German Shepherd" };
-const animal = dog as Animal; // This is a safe upcast
-const str = "hello" as string; // Simple assertion
-`
-    );
-
-    const response = await handler({
-      path: join(testDir, "safe_casts.ts"),
-      types: ["unsafe_cast"],
-    });
-    const result = parseContent(response) as CodeSmellsResult;
-
-    expect(result.summary.by_type.unsafe_cast).toBe(0);
-  });
+  expect(result.files.flatMap((f) => f.smells.map((smell) => smell.line))).toEqual(lines);
+  expect(result.summary.by_type.unsafe_cast).toBe(lines.length);
 });
 
 describe("get_code_smells - unsafe_cast detection - text handling", () => {

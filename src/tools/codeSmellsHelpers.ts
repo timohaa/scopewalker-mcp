@@ -158,7 +158,7 @@ function findUnsafeCasts(node: Parser.SyntaxNode, content: string): UnsafeCastMa
     if (child.type !== "as_expression") return true;
     const inner = assertedOperand(child);
     if (inner?.type !== "as_expression") return true;
-    const target = inner.lastNamedChild;
+    const target = assertedType(inner);
     if (target?.type !== "predefined_type" || !["any", "unknown"].includes(target.text))
       return true;
 
@@ -185,6 +185,15 @@ function assertedOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined
     operand = operand.namedChildren.find((child) => !child.isExtra);
   }
   return operand;
+}
+
+/** Unwraps type parentheses around an assertion's target type (`x as (unknown)`). */
+function assertedType(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
+  let type = node.lastNamedChild ?? undefined;
+  while (type?.type === "parenthesized_type") {
+    type = type.namedChildren.find((child) => !child.isExtra);
+  }
+  return type;
 }
 
 /** Constructs the code smells result object. */

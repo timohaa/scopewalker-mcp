@@ -18,38 +18,23 @@ describe("detectSmellsInComments - text truncation", () => {
 describe("detectSmellsInComments - marker vs. prose (H4)", () => {
   const types: CodeSmellType[] = ["todo", "fixme", "hack", "xxx", "bug", "unused", "deprecated"];
 
-  it("does not flag marker keywords used inside ordinary lowercase prose", () => {
+  it.each([
     // repro-go-java/prose.go
-    const comments = [
-      { startLine: 3, endLine: 3, text: "// This fixes a rounding bug in the unused path." },
-    ];
+    ["prose.go", ["// This fixes a rounding bug in the unused path."]],
+    // findings-ts.md B2 / repro-ts/sm/b.ts: lowercase or mixed-case marker words
+    ["b.ts", ["// this is a workaround to hack around the limitation"]],
+    ["b.ts", ["// we do not use the unused variable here"]],
+    ["b.ts", ["// a todo list component"]],
+    ["b.ts", ["// avoid the bug that Safari has"]],
+    ["b.ts", ["// Deprecated APIs are removed in v2"]],
+    ["flags.ts", ["// pass --no-xxx to disable it"]],
+    ["config.py", ["# example: #token=xxx"]],
+    // The lowercase form counts only at the very start of the comment.
+    ["a.ts", ["// please todo: x"]],
+  ])("does not flag a marker word in %s prose: %s", (file, texts) => {
+    const comments = texts.map((text, i) => ({ startLine: i + 1, endLine: i + 1, text }));
 
-    expect(detectSmellsInComments(comments, "prose.go", types, false)).toEqual([]);
-  });
-
-  it("does not flag lowercase or mixed-case marker words anywhere but a marked comment start", () => {
-    // findings-ts.md B2 / repro-ts/sm/b.ts
-    const comments = [
-      { startLine: 1, endLine: 1, text: "// this is a workaround to hack around the limitation" },
-      { startLine: 2, endLine: 2, text: "// we do not use the unused variable here" },
-      { startLine: 3, endLine: 3, text: "// a todo list component" },
-      { startLine: 4, endLine: 4, text: "// avoid the bug that Safari has" },
-      { startLine: 5, endLine: 5, text: "// Deprecated APIs are removed in v2" },
-    ];
-
-    expect(detectSmellsInComments(comments, "b.ts", types, false)).toEqual([]);
-  });
-
-  it("does not flag a CLI-flag-style word inside a comment (--no-xxx)", () => {
-    const comments = [{ startLine: 1, endLine: 1, text: "// pass --no-xxx to disable it" }];
-
-    expect(detectSmellsInComments(comments, "flags.ts", types, false)).toEqual([]);
-  });
-
-  it("does not flag a placeholder value assignment (#token=xxx)", () => {
-    const comments = [{ startLine: 1, endLine: 1, text: "# example: #token=xxx" }];
-
-    expect(detectSmellsInComments(comments, "config.py", types, false)).toEqual([]);
+    expect(detectSmellsInComments(comments, file, types, false)).toEqual([]);
   });
 
   it("flags uppercase markers followed by a colon, a paren, or a dash", () => {
@@ -74,12 +59,6 @@ describe("detectSmellsInComments - marker vs. prose (H4)", () => {
     expect(detectSmellsInComments(comments, "a.ts", ["todo"], false)).toEqual([
       { path: "a.ts", line: 1, type: "todo", text: "<redacted>" },
     ]);
-  });
-
-  it("does not flag the lowercase marker form when it is not at the very start", () => {
-    const comments = [{ startLine: 1, endLine: 1, text: "// please todo: x" }];
-
-    expect(detectSmellsInComments(comments, "a.ts", ["todo"], false)).toEqual([]);
   });
 
   it("reports the line the marker is actually on, not the comment's start line (L8)", () => {
@@ -110,5 +89,44 @@ it("recognizes block terminators and Rust inner doc markers at their source line
     [1, "//! todo: x"],
     [3, "/* TODO */"],
     [5, "/* multi\n * FIXME */"],
+  ]);
+});
+
+it("reads lowercase markers after a Rust inner block doc opener", async () => {
+  const comments = await getComments(
+    "/*! todo: x */\n/*! please todo: x */\n/*!\n * todo: not the first line\n */\n",
+    "rust"
+  );
+  expect(
+    detectSmellsInComments(comments, "a.rs", ["todo"], true, "rust").map(({ line, text }) => [
+      line,
+      text,
+    ])
+  ).toEqual([[1, "/*! todo: x */"]]);
+});
+
+it.each(["rust", "typescript"] as const)(
+  "recognizes a marker before a multi-star block closer in %s",
+  async (grammar) => {
+    const comments = await getComments(
+      "/** TODO **/\n/* multi\n * FIXME ***/\n/***/\n/**/\n",
+      grammar
+    );
+    expect(
+      detectSmellsInComments(comments, "a", ["todo", "fixme"], false, grammar).map(
+        ({ line, type }) => [line, type]
+      )
+    ).toEqual([
+      [1, "todo"],
+      [3, "fixme"],
+    ]);
+  }
+);
+
+it("reports a marker once when the requested types repeat", () => {
+  const comments = [{ startLine: 1, endLine: 1, text: "// TODO: x" }];
+
+  expect(detectSmellsInComments(comments, "a.ts", ["todo", "todo"], false)).toEqual([
+    { path: "a.ts", line: 1, type: "todo", text: "<redacted>" },
   ]);
 });

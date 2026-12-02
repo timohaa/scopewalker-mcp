@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { walkSourceFiles } from "../lib/sourceFileWalker.js";
 import { codeSmellsResultSchema, type FileSmells } from "../types/index.js";
 import type { ToolContext } from "../utils/clientRoots.js";
@@ -68,16 +68,7 @@ export function registerCodeSmellsTool(server: McpServer, context: ToolContext):
       const { resolvedPath, isDirectory } = pathValidation;
       const typesToDetect = args.types ?? ALL_SMELL_TYPES;
 
-      const filePaths = isDirectory
-        ? await findFiles({
-            cwd: resolvedPath,
-            allowedRoot: pathValidation.allowedRoot,
-            includeHidden: args.include_hidden,
-            ignorePatterns: args.ignore_patterns,
-            extensions: args.extensions,
-            maxDepth: args.max_depth,
-          })
-        : [resolvedPath];
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const files: FileSmells[] = [];
       const byType = createEmptySmellCounts();

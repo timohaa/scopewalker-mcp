@@ -45,11 +45,12 @@ export const SMELL_PATTERNS: Partial<Record<CodeSmellType, RegExp>> = {
 
 /**
  * Strips a line's leading comment-opening delimiter (`//`, `/*`, `#`, `--`,
- * possibly repeated) and surrounding whitespace, so the lowercase-marker
- * check below can look at the first real word of the comment.
+ * possibly repeated; Rust's inner doc openers `//!` and `/*!`) and surrounding
+ * whitespace, so the lowercase-marker check below can look at the first real
+ * word of the comment.
  */
 function stripCommentOpener(line: string, grammar?: GrammarId): string {
-  if (grammar === "rust" && line.startsWith("//!")) return line.slice(3).trimStart();
+  if (grammar === "rust" && /^\/[/*]!/.test(line)) return line.slice(3).trimStart();
   return line.replace(/^\s*(?:\/\*+|\/\/+|#+|--+)\s*/, "").trimStart();
 }
 
@@ -70,11 +71,11 @@ export function detectSmellsInComments(
   const smells: CodeSmell[] = [];
 
   for (const comment of comments) {
-    const body = comment.text.startsWith("/*") ? comment.text.replace(/\*\/$/, "") : comment.text;
+    const body = comment.text.startsWith("/*") ? comment.text.replace(/\*+\/$/, "") : comment.text;
     const lines = body.split("\n");
     const text = includeText ? truncateText(comment.text) : "<redacted>";
 
-    for (const type of typesToDetect) {
+    for (const type of new Set(typesToDetect)) {
       const pattern = SMELL_PATTERNS[type];
       if (!pattern) continue;
 
