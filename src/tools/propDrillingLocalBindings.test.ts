@@ -28,6 +28,7 @@ const pyInner = (body: string): string =>
   `def f(x):\n    def inner():\n${body.replace(/^/gm, "        ")}\n`;
 const pyCase = (pattern: string): string =>
   `def f(x):\n    match v:\n        case ${pattern}:\n            g(x)\n`;
+const py = (body: string): string => `def f(x):\n${body.replace(/^/gm, "    ")}\n`;
 
 // Every call below passes a local that reuses the parameter's name.
 const SHADOWED: [string, SupportedLanguage, string][] = [
@@ -53,6 +54,26 @@ const SHADOWED: [string, SupportedLanguage, string][] = [
     "python",
     "def f(x):\n    try:\n        h()\n    except E as x:\n        g(x)\n",
   ],
+  ["Python for that ended before the call", "python", py("for x in xs:\n    pass\ng(x)")],
+  ["Python async for that ended", "python", `async ${py("async for x in xs:\n    pass\ng(x)")}`],
+  [
+    "Python conditional for that ended",
+    "python",
+    py("if c:\n    for x in xs:\n        pass\ng(x)"),
+  ],
+  ["Python with that ended before the call", "python", py("with o() as x:\n    pass\ng(x)")],
+  ["Python earlier item of the same with", "python", py("with o() as x, h(x) as y:\n    pass")],
+  [
+    "Python match that ended before the call",
+    "python",
+    py("match v:\n    case [x]:\n        pass\ng(x)"),
+  ],
+  ["Python import in the same function", "python", py("import x\ng(x)")],
+  ["Python dotted import in the same function", "python", py("import x.y\ng(x)")],
+  ["Python aliased import in the same function", "python", py("import a.b as x\ng(x)")],
+  ["Python from-import in the same function", "python", py("from m import y as x\ng(x)")],
+  ["Python def in the same function", "python", py("def x():\n    pass\ng(x)")],
+  ["Python class in the same function", "python", py("class x:\n    pass\ng(x)")],
   ["Python nested for", "python", pyInner("for x in xs:\n    g(x)")],
   ["Python nested with", "python", pyInner("with o() as x:\n    g(x)")],
   ["Python nested except", "python", pyInner("try:\n    h()\nexcept E as x:\n    g(x)")],
@@ -150,10 +171,22 @@ const FORWARDED: [string, SupportedLanguage, string][] = [
   ["Python nonlocal assignment", "python", pyInner("nonlocal x\nx = 2\ng(x)")],
   ["Python reassignment in the same function", "python", "def f(x):\n    x = x or 1\n    g(x)\n"],
   ["Python for", "python", "def f(x):\n    for x in h(x):\n        pass\n"],
+  ["Python with", "python", py("with h(x) as x:\n    pass")],
+  ["Python call before a for", "python", py("g(x)\nfor x in xs:\n    pass")],
+  ["Python call before a with", "python", py("g(x)\nwith o() as x:\n    pass")],
+  ["Python call before a match", "python", py("g(x)\nmatch v:\n    case [x]:\n        pass")],
+  ["Python call before an import", "python", py("g(x)\nimport x")],
+  // An except target is unbound when its handler ends, so only the parameter reaches the call.
+  ["Python except that ended", "python", py("try:\n    h()\nexcept E as x:\n    pass\ng(x)")],
   [
-    "Python with",
+    "Python match in a nested function",
     "python",
-    "def f(x):\n    with o() as x:\n        pass\n    with h(x) as y:\n        pass\n",
+    py("def inner():\n    match v:\n        case [x]:\n            pass\ng(x)"),
+  ],
+  [
+    "Python for in a nested function",
+    "python",
+    py("def inner():\n    for x in xs:\n        pass\ng(x)"),
   ],
   ["Python match dotted value pattern", "python", pyCase("K.x | K(y=a.x)")],
   ["Python match class name", "python", pyCase("x()")],

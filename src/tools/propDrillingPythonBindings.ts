@@ -59,6 +59,12 @@ function fieldTargets(field: string): NameReader {
   return (n) => n.childrenForFieldName(field).flatMap(targetNames);
 }
 
+/** Reads every name the `case` clauses of one `match` statement capture. */
+function matchCaptures(n: Node): Node[] {
+  const clauses = n.childForFieldName("body")?.namedChildren ?? [];
+  return clauses.filter((clause) => clause.type === "case_clause").flatMap(caseCaptures);
+}
+
 /** Reads every name an import statement binds. */
 function importedNames(n: Node): Node[] {
   return n.childrenForFieldName("name").flatMap(importedName);
@@ -72,6 +78,7 @@ const NAME_READERS: Record<string, NameReader> = {
   for_statement: fieldTargets("left"),
   as_pattern: fieldTargets("alias"),
   case_clause: caseCaptures,
+  match_statement: matchCaptures,
   function_definition: fieldTargets("name"),
   class_definition: fieldTargets("name"),
   import_statement: importedNames,
@@ -80,18 +87,32 @@ const NAME_READERS: Record<string, NameReader> = {
   global_statement: (n) => n.namedChildren,
 };
 
+// Statements after which the name holds a value that never comes from the parameter.
+const LASTING_REBINDINGS = [
+  "match_statement",
+  "import_statement",
+  "import_from_statement",
+  "function_definition",
+  "class_definition",
+];
+
 /**
  * Scopes a rebinding inside the parameter's own function. A plain assignment
- * keeps the parameter's identity, so it hides nothing. A loop, `with` or
- * `except` target holds an unrelated value for the length of its statement,
- * and a `case` capture does so for the length of its clause.
+ * keeps the parameter's identity, so it hides nothing. A loop or `with` target,
+ * an import, a `def` and a `class` hold an unrelated value from the binding to
+ * the end of the function. A `case` capture does so inside its clause and again
+ * after its `match` statement. An `except` target is unbound when its handler
+ * ends, so it hides the parameter inside the handler only.
  */
-function ownFunctionSite(n: Node, names: Node[]): BindingSite | null {
+function ownFunctionSite(n: Node, names: Node[], owner: Node): BindingSite | null {
   if (n.type === "for_statement")
-    return { names, scope: n, from: n.childForFieldName("body")?.startIndex };
+    return { names, scope: owner, from: n.childForFieldName("body")?.startIndex };
   if (n.type === "case_clause") return { names, scope: n, from: n.startIndex };
-  if (n.type !== "as_pattern") return null;
-  return { names, scope: enclosing(n, ["with_statement", "except_clause"]) };
+  if (n.type === "as_pattern") {
+    const holder = enclosing(n, ["with_statement", "except_clause"]);
+    return { names, scope: holder?.type === "except_clause" ? holder : owner };
+  }
+  return LASTING_REBINDINGS.includes(n.type) ? { names, scope: owner } : null;
 }
 
 /** Locates a Python binding and the stretch of source where it hides a parameter. */
@@ -103,7 +124,7 @@ export function pythonBindingSite(n: Node, owner: Node | null): BindingSite | nu
   const names = NAME_READERS[n.type]?.(n) ?? [];
   if (!names.length) return null;
   const scope = pythonScope(n);
-  if (scope && scope.id === owner?.id) return ownFunctionSite(n, names);
+  if (scope && scope.id === owner?.id) return ownFunctionSite(n, names, scope);
   return { names, scope, from: scope?.startIndex };
 }
 
