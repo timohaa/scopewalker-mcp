@@ -17,3 +17,22 @@ export function walkNode(
     walkNode(child, callback, depth + 1);
   }
 }
+
+/** Visits a subtree in source order. Returning false skips the current node's children.
+ * The exit callback runs once per visited node after its children.
+ */
+export function walkSubtree(
+  root: Parser.SyntaxNode,
+  enter: (node: Parser.SyntaxNode) => boolean,
+  exit?: () => void
+): void {
+  const cursor = root.walk();
+  for (;;) {
+    if (enter(cursor.currentNode) && cursor.gotoFirstChild()) continue;
+    exit?.();
+    while (!cursor.gotoNextSibling()) {
+      if (!cursor.gotoParent()) return;
+      exit?.();
+    }
+  }
+}

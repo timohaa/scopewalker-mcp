@@ -1,6 +1,6 @@
 import type Parser from "tree-sitter";
 import { describe, it, expect } from "vitest";
-import { walkNode } from "./astWalker.js";
+import { walkNode, walkSubtree } from "./astWalker.js";
 import { parseCode } from "./treeSitter.js";
 
 /** Returns the nodes along the first-named-child chain, starting at root. */
@@ -45,4 +45,25 @@ describe("walkNode", () => {
     // program, expression_statement, two arrays with brackets each, and the semicolon
     expect(calls).toBe(9);
   });
+});
+
+it("prunes a subtree and resumes at its next sibling in source order", async () => {
+  const tree = await parseCode("[a(b), c];", "javascript");
+  if (!tree) throw new Error("JavaScript grammar failed to load");
+  const names: string[] = [];
+  let entered = 0;
+  let exited = 0;
+  walkSubtree(
+    tree.rootNode,
+    (node) => {
+      entered++;
+      if (node.type === "identifier" || node.type === "call_expression") names.push(node.text);
+      return node.type !== "call_expression";
+    },
+    () => {
+      exited++;
+    }
+  );
+  expect(names).toEqual(["a(b)", "c"]);
+  expect(exited).toBe(entered);
 });
