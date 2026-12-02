@@ -36,7 +36,7 @@ A comment documents a declaration only when its last line is the line directly a
 
 **What counts as documentable:** functions (including `const fn = () => {}` in TS/JS and C/C++ prototypes in headers), classes (TS/JS, Python, Java, Ruby, and C/C++ `class`/`struct` bodies), and methods. Inline callback arrows are not counted. C/C++ member functions are reported as methods, including members declared without a body; plain data members are ignored. Go receiver methods (`func (p *Point) Reset()`) count as methods. Go `struct`/`interface` types and Rust `struct`/`trait`/`enum` are not currently treated as documentable classes.
 
-C/C++ `struct`, `class`, `union`, and `enum` count as classes only where they declare a member list; a bare type reference such as `struct CPU_pins *pins` is not a symbol. TypeScript `abstract class` counts as a class; abstract method signatures and a class field bound to a function (`handleClick = () => {}`) count as methods. Rust trait method signatures, functions in Rust impl blocks, and Go interface method specs count as methods.
+C/C++ `struct`, `class`, `union`, and `enum` count as classes only where they declare a member list; a bare type reference such as `struct CPU_pins *pins` is not a symbol. TypeScript `abstract class` counts as a class; abstract method signatures and a class field bound to a function (`handleClick = () => {}`) count as methods. JS/TS class-field functions, `function*` declarations and `const f = function () {}` count as functions or methods. Rust trait method signatures, functions in Rust impl blocks, and Go interface method specs count as methods.
 
 **C/C++ header and source pairs:** a declaration and its definition count as one symbol, matched by fully qualified name across the scanned files. The symbol is documented when either copy has a doc comment. An undocumented pair is reported at the header declaration. `min_lines` applies to the longer copy. Only visible copies contribute to counts, documentation credit and line lengths. Visible overloads count as many symbols as the most copies in one file, and any documented visible copy covers the group. When overloads have mixed access, the tool matches definitions by parameter type spelling and member qualifiers. An ambiguous definition contributes no credit or lines. This can miss an undocumented overload but never reports a documented one.
 
@@ -97,7 +97,7 @@ files rather than crediting or penalizing them, and a scan that analyzed nothing
 
 Detects code smells like TODO, FIXME, HACK, XXX, BUG, UNUSED, and DEPRECATED comments, plus unsafe casts in TypeScript.
 
-**Note:** Comment-based smells use tree-sitter to avoid matches in string literals and code. The `unsafe_cast` smell detects TypeScript double casts through `unknown` or `any`. Examples include `x as unknown as T` and `x as any as T`. JavaScript has no corresponding `as` expression.
+**Note:** Comment-based smells use tree-sitter to avoid matches in string literals and code. The `unsafe_cast` smell detects TypeScript double casts through `unknown` or `any`. Examples include `x as unknown as T` and `x as any as T`. A parenthesized intermediate type, as in `x as (unknown) as T`, is detected too. JavaScript has no corresponding `as` expression.
 
 **Marker rule:** a comment-based smell fires only on its marker's _form_, not the word anywhere in prose. It matches an uppercase, whole-word marker (`TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, `UNUSED`, `DEPRECATED`) optionally followed by `:`, `(`, or `-` (`TODO: x`, `TODO(name): x`, `FIXME - x`), or the lowercase form accepted only at the very start of a comment and only when immediately followed by `:` (`// todo: x`). Prose that merely contains the word (`a rounding bug`, `--no-xxx`) does not match either form. Inside a multi-line comment, the reported `line` is the marker's own line, not the comment's start line.
 
@@ -306,12 +306,13 @@ finding moves to `unreferenced_exports`, because a skipped file could hold the m
   `extends`, a Python base list, a Ruby superclass or `include`/`extend`/`prepend`, a C++ base
   class), and any TypeScript method marked `override`. A base class calls its hooks by name,
   such as `_transform` on a Node stream, and the base usually lives outside the scan. Java
-  `private` methods and TypeScript methods with an explicit `private` keyword stay candidates,
-  because neither can override a base member.
+  `private` methods, TypeScript methods with an explicit `private` keyword and `#name` methods stay
+  candidates, because none of them can override a base member. An unused `#private` method in
+  a subclass is therefore reported.
 - Rust functions inside a `trait` or an `impl Trait for Type` block. They are dispatched through
   the trait, so `Display::fmt` runs on every `{}` without its name at any call site. Inherent
   `impl Type` methods remain candidates.
-- TypeScript ambient code: a `.d.ts` file yields no candidates, but it is still scanned for
+- TypeScript ambient code: a `.d.ts`, `.d.mts` or `.d.cts` file yields no candidates, but it is still scanned for
   references, so a symbol used only from a declaration file is not reported. Any node under
   an `ambient_declaration` (`declare ...`) is also skipped. `files_scanned` counts `.d.ts`
   files like any other supported file, and an oversized or unparsable `.d.ts` sets

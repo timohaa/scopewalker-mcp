@@ -33,7 +33,7 @@ Define the result as a Zod schema in `src/types/` and derive its type with `z.in
 
 AST-based file-scanning tools generally use this handler shape after `validatePath`:
 
-1. Directory input → `findFiles({ cwd, includeHidden, ignorePatterns, extensions, maxDepth })`; file input → single-element list.
+1. Directory input → `findFiles({ cwd, includeHidden, ignorePatterns, extensions, maxDepth })`; file input → `findScanFiles` in `src/lib/scanFiles.ts` (`findFiles` for a directory; for a file, a single-element list that `extensions` still filters, so a file the filter excludes yields an empty list).
 2. Iterate that list with `walkSourceFiles({ filePaths, basePath, isDirectory, maxFiles: args.max_files })` from `src/lib/sourceFileWalker.ts` (the argument is a `SourceScan`; pass it down to helpers as one value). It yields `{ fullPath, relativePath, language, grammar, code }`. It handles language detection, the `isFileWithinSizeLimit` guard (`DEFAULT_MAX_FILE_BYTES`, 1 MB), and the read, skipping silently on each. Files that fail to parse are the caller's to skip.
 3. Pass `args.max_files` to the walker rather than slicing the path list first. The walker counts files it yields. Unsupported and oversized files therefore do not spend the budget. Slicing first caused `max_files: 1` to analyze nothing when a README led the directory.
 4. Sort results and slice to `args.limit ?? DEFAULT_LIMIT` (20). Tools that accept `summary_only` return an empty details array when it is true.
@@ -92,3 +92,5 @@ const result = parseContent(response) as ResultType;
 `getToolHandler` registers the tool on a real `McpServer` with no client roots, reads its handler from the SDK's private `_registeredTools` registry, and calls it directly, so it does not validate `outputSchema`. Use `firstItem(list)` instead of `list[0]` when a test needs the first element. Cover schema conformance in `src/server.outputSchema.test.ts` and root resolution in `src/server.roots.test.ts`.
 
 Keep setup (handler, shared fixtures) at module top level. For files a test writes, call `scratchDir()` or `scratchFiles()` from `src/testUtils/scratchDir.ts`: each call returns a fresh directory that is removed when the test ends. A test that builds its own directory must resolve it with `realpath`, or macOS `/private/var` vs `/var` breaks path assertions.
+
+Shared test helpers live in `src/testUtils/`: `parseRoot()` and `firstNodeOfType()` in `syntaxNodes.ts` parse source and return a tree-sitter node, and `writeThresholdFixtures()` in `thresholdFixtures.ts` writes the `check_thresholds` fixture files. Reuse them before adding a local copy.

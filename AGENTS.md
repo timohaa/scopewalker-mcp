@@ -16,6 +16,7 @@ MCP server providing codebase analysis tools for AI assistants. Run `npm run che
 
 - Search for existing code before writing new; reuse or extract, never copy-paste.
 - Never silence a linter, type checker or test (`noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, `skip`). Fix the cause, or stop and ask.
+  Exception: `@ts-expect-error` in a test that passes an invalid type on purpose.
 - Don't weaken or bypass a check, hook or CI gate to get a change through.
 
 ## Scope

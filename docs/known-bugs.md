@@ -73,11 +73,12 @@ See `docs/tools-health.md`.
 
 **Tools:** `get_documentation_coverage`
 
-`CLASS_TYPES` covers the class and struct nodes of TS/JS, Python, Java, Ruby, and
-C/C++. It omits Go `struct` and `interface` declarations. Rust `struct`,
-`trait`, and `enum` declarations are also absent. An undocumented Rust
-`pub struct Widget` therefore does not count against coverage. A file with that
-struct and three functions reports `total_symbols: 3`.
+`CLASS_TYPES` covers the class nodes of TS/JS, Python, Java, and Ruby, and
+`C_RECORD_TYPES` covers C/C++ records that have a member list. Neither includes
+Go `struct` and `interface` declarations or Rust `struct`, `trait`, and `enum`
+declarations. An undocumented Rust `pub struct Widget` therefore does not count
+against coverage. A file with that struct and three functions reports
+`total_symbols: 3`.
 
 See `docs/tools-quality.md`.
 
@@ -137,7 +138,9 @@ See `docs/tools-health.md`.
 **Tools:** `get_code_inventory`
 
 Method visibility follows the section markers inside a class body (`private`, `protected`,
-`public`), the `private :sym` form, and `private def x`. Three further ways to set it are not
+`public`), the `private :sym` form with symbol, string, or array-literal names, and
+`private def x`. A visibility call under a modifier conditional (`private :a if cond`) and a
+name built by interpolation or a splat are left unread. Three further ways to set it are not
 read:
 
 - `module_function` changes method visibility and creates a singleton copy. The inventory
@@ -187,6 +190,39 @@ The function pass now reports what it left out: `summary.files_skipped` and
 `summary.scan_complete` cover only that pass, counting files the 1 MB AST guard or the
 `max_files` cap kept out of `oversized_functions`. They say nothing about the file-size
 pass, which has no such guard to report.
+
+### Small inventory and coverage gaps
+
+**Tools:** `get_code_inventory`, `get_documentation_coverage`
+
+- Ruby: in `if cond; private :secret; end`, `secret` stays public in the inventory. This is
+  intentional, because the call may never run.
+- TypeScript: `declare function f(): void` is not listed in the inventory.
+- Documentation coverage: an anonymous `typedef struct { ... } Point;` is not counted. A
+  top-level `const` on a C++ pointer parameter (`int* const p` versus `int* p`) yields
+  different signatures.
+
+### Prop drilling misses some forwarding and shadowing forms
+
+**Tools:** `get_prop_drilling`
+
+- A TypeScript angle-bracket assertion, as in `g(<T>x)`, is not seen as forwarding `x`.
+- A Java `instanceof` pattern variable and a Python `match` capture pattern do not shadow a
+  parameter of the same name.
+
+### Irrefutable Python `match` arms add to cyclomatic complexity
+
+**Tools:** `get_complexity_metrics`
+
+Each of `case y:`, `case _ as y:`, `case (_):` and `case _ | _:` adds 1, although the arm
+always matches. Only a bare `case _:` is free.
+
+### Tokei reports for a single-file target use the absolute native path
+
+**Tools:** `get_line_counts`, `check_thresholds`
+
+When `path` names one file, each report's name is the file's absolute path in the host's
+native form, not a path relative to a directory.
 
 ---
 
