@@ -94,17 +94,19 @@ describe("codeInventory tool", () => {
     const result = parseContent(response) as CodeInventoryResult;
 
     const serviceFile = result.inventory.find((file) => file.file.endsWith("service.ts"));
-    expect(serviceFile?.items.map((item) => item.name)).toEqual(
-      expect.arrayContaining(["AuthService", "createContext", "UserConfig", "Status"])
-    );
+    expect(serviceFile?.items.map((item) => item.name)).toEqual([
+      "AuthService",
+      "createContext",
+      "UserConfig",
+      "Status",
+    ]);
 
     const authService = serviceFile?.items.find((item) => item.name === "AuthService");
-    expect(authService?.methods?.map((method) => method.name)).toEqual(
-      expect.arrayContaining(["login"])
-    );
-    expect(authService?.methods?.some((method) => method.name === "validate")).toBe(false);
+    // The private validate() stays out of the default view
+    expect(authService?.methods?.map((method) => method.name)).toEqual(["login"]);
 
-    expect(result.summary.exported_symbols).toBeGreaterThan(0);
+    // service.ts exports four symbols and arrows.ts two; private.ts exports none
+    expect(result.summary.exported_symbols).toBe(6);
   });
 
   it("optionally includes private symbols", async () => {
@@ -124,10 +126,7 @@ describe("codeInventory tool", () => {
     const response = await handler({ path: join(testDir, "arrows.ts") });
     const result = parseContent(response) as CodeInventoryResult;
 
-    const names = result.inventory[0]?.items.map((item) => item.name) ?? [];
-    expect(names).not.toContain("n");
-    expect(names).toContain("doubled");
-    expect(names).toContain("named");
+    expect(result.inventory[0]?.items.map((item) => item.name)).toEqual(["doubled", "named"]);
   });
 
   it("handles single file path", async () => {
@@ -154,7 +153,8 @@ describe("codeInventory tool", () => {
     const response = await handler({ path: testDir, max_files: 1 });
     const result = parseContent(response) as CodeInventoryResult;
 
-    expect(result.inventory.length).toBeLessThan(fullResult.inventory.length);
+    expect(fullResult.inventory).toHaveLength(3);
+    expect(result.inventory.map((file) => file.file)).toEqual(["arrows.ts"]);
   });
 });
 
@@ -178,33 +178,31 @@ export enum Color {
     const response = await handler({ path: join(dir, "types-only.ts") });
     const result = parseContent(response) as CodeInventoryResult;
 
-    const typesFile = result.inventory.find((f) => f.file.includes("types-only.ts"));
-    expect(typesFile).toBeDefined();
-    expect(typesFile?.items.some((i) => i.type === "interface")).toBe(true);
-    expect(typesFile?.items.some((i) => i.type === "enum")).toBe(true);
+    expect(result.inventory[0]?.items.map((i) => [i.name, i.type])).toEqual([
+      ["Config", "interface"],
+      ["Status", "interface"],
+      ["Color", "enum"],
+    ]);
   });
 
   it("filters by grep keyword matching symbol names", async () => {
     const response = await handler({ path: testDir, grep: "auth" });
     const result = parseContent(response) as CodeInventoryResult;
 
-    // Should find AuthService (matches "auth")
-    const serviceFile = result.inventory.find((f) => f.file.endsWith("service.ts"));
-    expect(serviceFile).toBeDefined();
-    expect(serviceFile?.items.some((i) => i.name === "AuthService")).toBe(true);
-
-    // Should not include symbols that don't match
-    expect(serviceFile?.items.some((i) => i.name === "createContext")).toBe(false);
+    // Only AuthService matches "auth"; non-matching symbols are dropped
+    expect(result.inventory.map((f) => [f.file, f.items.map((i) => i.name)])).toEqual([
+      ["service.ts", ["AuthService"]],
+    ]);
   });
 
   it("grep filter matches file paths", async () => {
     const response = await handler({ path: testDir, grep: "service" });
     const result = parseContent(response) as CodeInventoryResult;
 
-    // Should include service.ts file (path matches) with all its items
-    const serviceFile = result.inventory.find((f) => f.file.endsWith("service.ts"));
-    expect(serviceFile).toBeDefined();
-    expect(serviceFile?.items.length).toBeGreaterThan(0);
+    // Only service.ts matches by path, and it keeps all its exported items
+    expect(result.inventory.map((f) => [f.file, f.items.map((i) => i.name)])).toEqual([
+      ["service.ts", ["AuthService", "createContext", "UserConfig", "Status"]],
+    ]);
   });
 });
 

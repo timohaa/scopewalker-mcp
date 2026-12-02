@@ -30,6 +30,8 @@ const (
 `
   );
 
+  await writeFile(join(testDir, "pairs.go"), "package main\n\nconst A, b, C = 1, 2, 3\n");
+
   await writeFile(
     join(testDir, "limits.rs"),
     `pub const MAX: i32 = 3;
@@ -66,6 +68,17 @@ describe("codeInventory - Go constants", () => {
       ["MaxRetries", "constant", 3],
       ["Alpha", "constant", 6],
       ["beta", "constant", 7],
+    ]);
+  });
+
+  it("inventories each name of a multi-identifier spec and nothing else", async () => {
+    const result = await inventoryOf("pairs.go", true);
+    const items = result.inventory[0]?.items ?? [];
+
+    expect(items.map((item) => [item.name, item.type, item.exported])).toEqual([
+      ["A", "constant", true],
+      ["b", "constant", false],
+      ["C", "constant", true],
     ]);
   });
 

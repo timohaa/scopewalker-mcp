@@ -31,9 +31,24 @@ function entry(node: Node, visibility: MethodVisibility): Entry[] {
   ];
 }
 
+const MODIFIER_TYPES = ["if_modifier", "unless_modifier"];
+
+/** Selects the body of each `when`, `in` and `else` clause of a case. */
+function caseBodies(node: Node): Node[] {
+  return node.namedChildren.flatMap((clause) => {
+    if (clause.type === "else") return [clause];
+    const body = ["when", "in_clause"].includes(clause.type)
+      ? clause.childForFieldName("body")
+      : null;
+    return body ? [body] : [];
+  });
+}
+
 /** Selects statement bodies while excluding the conditional expression. */
 function branchBodies(node: Node): Node[] {
-  if (["begin", "ensure", "rescue", "body_statement"].includes(node.type)) return [node];
+  // A `rescue` clause holds its statements in a `then` child.
+  if (["begin", "ensure", "rescue", "then", "body_statement"].includes(node.type)) return [node];
+  if (node.type === "case" || node.type === "case_match") return caseBodies(node);
   const bodies: Node[] = [];
   let clause: Node | null = node;
   while (clause && ["if", "unless", "elsif"].includes(clause.type)) {
@@ -45,17 +60,41 @@ function branchBodies(node: Node): Node[] {
   return bodies;
 }
 
+/** Names the receivers that define a class method: `self` and the enclosing constant. */
+function classReceivers(node: Node): string[] {
+  let owner = node.parent;
+  while (owner && !["class", "module", "singleton_class", "program"].includes(owner.type))
+    owner = owner.parent;
+  const name =
+    owner?.type === "class" || owner?.type === "module" ? owner.childForFieldName("name") : null;
+  if (!name) return ["self"];
+  return ["self", name.text, name.childForFieldName("name")?.text ?? name.text];
+}
+
 /** Applies a trailing visibility call to a preceding definition on its receiver. */
 function applyMarks(node: Node, entries: Entry[]): void {
   const marks = readRetroactiveMarks(node, "ruby");
   if (marks) {
-    const receiver =
-      node.childForFieldName("method")?.text.endsWith("_class_method") === true ? "self" : "";
+    const receivers =
+      node.childForFieldName("method")?.text.endsWith("_class_method") === true
+        ? classReceivers(node)
+        : [""];
     for (const name of marks.names) {
-      const target = entries.findLast((e) => e.receiver === receiver && e.method.name === name);
+      const target = entries.findLast(
+        (e) => receivers.includes(e.receiver) && e.method.name === name
+      );
       if (target && !name.startsWith("_")) target.method.visibility = marks.visibility;
     }
   }
+}
+
+/** Reads the definitions one statement makes: a bare `def` or `private def x`. */
+function definitions(node: Node, section: MethodVisibility): Entry[] {
+  if (node.type === "method") return entry(node, section);
+  if (node.type === "singleton_method") return entry(node, "public");
+  return readInlineVisibilityCall(node, "ruby").flatMap((inline) =>
+    entry(inline.methodNode, inline.visibility)
+  );
 }
 
 /** Reads declarations in order, confining branch-specific visibility to its body. */
@@ -64,17 +103,19 @@ export function rubyMembers(body: Node, initial: MethodVisibility = "public", de
   const entries: Entry[] = [];
   let section = initial;
   for (const node of body.namedChildren) {
+    // `def x; end if cond` defines x in place, while a visibility call under the
+    // same modifier may never run, so only definitions are read through it.
+    const guarded = MODIFIER_TYPES.includes(node.type) ? node.childForFieldName("body") : null;
+    if (guarded) {
+      entries.push(...definitions(guarded, section));
+      continue;
+    }
     const marker = readSectionMarker(node, "ruby");
     if (marker) {
       section = marker;
       continue;
     }
-    if (node.type === "method" || node.type === "singleton_method") {
-      entries.push(...entry(node, node.type === "method" ? section : "public"));
-      continue;
-    }
-    for (const inline of readInlineVisibilityCall(node, "ruby"))
-      entries.push(...entry(inline.methodNode, inline.visibility));
+    entries.push(...definitions(node, section));
     applyMarks(node, entries);
     for (const branch of branchBodies(node))
       entries.push(...rubyMembers(branch, section, depth + 1));

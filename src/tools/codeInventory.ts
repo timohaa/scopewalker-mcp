@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
 import { parseCode } from "../lib/treeSitter.js";
 import {
@@ -34,6 +34,7 @@ import {
   type PendingGoMethod,
 } from "./codeInventoryGoMethods.js";
 import { walkNode, extractItems, calculateSummary } from "./codeInventoryHelpers.js";
+import { dropOverloadSignatures } from "./codeInventoryMembers.js";
 import { moduleDeclaration } from "./codeInventoryScriptScope.js";
 
 const DEFAULT_LIMIT = 20;
@@ -93,19 +94,7 @@ export function registerCodeInventoryTool(server: McpServer, context: ToolContex
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      let filePaths: string[];
-      if (isDirectory) {
-        filePaths = await findFiles({
-          cwd: resolvedPath,
-          allowedRoot: pathValidation.allowedRoot,
-          includeHidden: args.include_hidden,
-          ignorePatterns: args.ignore_patterns,
-          extensions: args.extensions,
-          maxDepth: args.max_depth,
-        });
-      } else {
-        filePaths = [resolvedPath];
-      }
+      const filePaths = await findScanFiles(pathValidation, args);
 
       let inventory = await analyzeInventory(
         { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },
@@ -155,9 +144,10 @@ async function analyzeInventory(
       const items = extractInventoryItems(tree.rootNode, language, includePrivate);
 
       if (language === "go") {
-        const pkg = tree.rootNode.namedChildren.find(
-          (n) => n.type === "package_clause"
-        )?.firstNamedChild;
+        // A comment may sit between `package` and the name, so the name is picked by type.
+        const pkg = tree.rootNode.namedChildren
+          .find((n) => n.type === "package_clause")
+          ?.namedChildren.find((n) => n.type === "package_identifier");
         if (pkg) packages.set(relativePath, pkg.text);
         pendingGoMethods.push(...collectGoMethods(tree.rootNode, relativePath, includePrivate));
       }
@@ -193,10 +183,11 @@ function extractInventoryItems(
     for (const item of extractItems(node, language, includePrivate)) {
       if (exported.has(item.name) && moduleDeclaration(node)) item.exported = true;
       items.push(item);
-      if (language === "cpp") nodes.set(item, node);
+      if (language === "cpp" || language === "typescript") nodes.set(item, node);
     }
   });
 
   if (language === "cpp") return dropOutOfLineMembers(items, nodes);
+  if (language === "typescript") return dropOverloadSignatures(items, nodes);
   return items;
 }

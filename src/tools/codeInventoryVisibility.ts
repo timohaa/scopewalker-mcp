@@ -85,13 +85,20 @@ export function isPrivateSymbol(
   return false;
 }
 
+/** Finds the node that holds a declaration, which is where an `export` keyword sits. */
+function declarationHolder(node: Parser.SyntaxNode): Parser.SyntaxNode | null | undefined {
+  const parent = node.type === "variable_declarator" ? node.parent?.parent : node.parent;
+  // `export declare class K` wraps the declaration in an ambient_declaration.
+  return parent?.type === "ambient_declaration" ? parent.parent : parent;
+}
+
 /** Checks if a node is exported based on language convention or export keywords. */
 export function isExported(
   name: string,
   node: Parser.SyntaxNode,
   language: SupportedLanguage
 ): boolean {
-  const parent = node.type === "variable_declarator" ? node.parent?.parent : node.parent;
+  const parent = declarationHolder(node);
   if (!parent) return false;
 
   if (language === "go") return GO_EXPORTED.test(name);
@@ -108,12 +115,29 @@ export function isExported(
     parent.type === "export_declaration" ||
     parent.type === "named_exports"
   ) {
-    return true;
+    return inExportedNamespaces(parent);
   }
 
   if (language === "python") return isPythonModuleLevel(parent);
 
   return false;
+}
+
+/**
+ * Checks that every TypeScript namespace around an `export` is itself exported.
+ *
+ * `namespace Internal { export function f() {} }` exports `f` to the rest of
+ * the file only, and `declare module "ext" { export ... }` describes another
+ * module's exports.
+ */
+function inExportedNamespaces(exportNode: Parser.SyntaxNode): boolean {
+  for (let scope = exportNode.parent; scope; scope = scope.parent) {
+    if (scope.type !== "internal_module" && scope.type !== "module") continue;
+    const holder =
+      scope.parent?.type === "ambient_declaration" ? scope.parent.parent : scope.parent;
+    if (holder?.type !== "export_statement") return false;
+  }
+  return true;
 }
 
 /**

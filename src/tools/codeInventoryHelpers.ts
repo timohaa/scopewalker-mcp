@@ -11,6 +11,7 @@ import type {
   SupportedLanguage,
 } from "../types/index.js";
 import { bindingItems } from "./codeInventoryBindings.js";
+import { qualifiedRecordName } from "./codeInventoryCpp.js";
 import { getItemType } from "./codeInventoryItemTypes.js";
 export { getItemType };
 import { bodyMembers, extractMethodName, isMethodNode } from "./codeInventoryMembers.js";
@@ -58,6 +59,9 @@ function extractItem(
 ): InventoryItem | null {
   const type = getItemType(node);
   if (type === null) return null;
+  // In TS/JS a `class` node is a class expression, whose name is bound only
+  // inside its own body. Ruby uses the same node type for a class declaration.
+  if (node.type === "class" && language !== "ruby") return null;
 
   const name = extractName(node);
   if (name === null) return null;
@@ -123,8 +127,11 @@ export function extractName(node: Parser.SyntaxNode): string | null {
   // (`Point make()`) puts a type_identifier before the declarator.
   const declarator = declaredFunction(node);
   if (declarator) {
-    return declarator.name.text;
+    return declarator.text;
   }
+
+  const recordName = qualifiedRecordName(node);
+  if (recordName !== null) return recordName;
 
   for (const child of node.children) {
     if (isIdentifierNode(child)) {

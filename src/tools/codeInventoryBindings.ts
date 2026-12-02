@@ -21,8 +21,8 @@ function fileBinding(declaration: Node): boolean {
   for (let parent = declaration.parent; parent; parent = parent.parent) {
     if (parent.type === "program") return true;
     if (["export_statement", "ambient_declaration"].includes(parent.type)) continue;
-    if (blockScoped || /function|method|class|static_block|internal_module/.test(parent.type))
-      return false;
+    // `module` covers a TypeScript namespace (`internal_module`) and `declare module "x"`.
+    if (blockScoped || /function|method|class|static_block|module/.test(parent.type)) return false;
   }
   return false;
 }
@@ -54,7 +54,11 @@ export function bindingItems(
   }
   if (language === "go" && node.type === "const_spec") {
     return node.parent?.parent?.type === "source_file"
-      ? items(node.childrenForFieldName("name"), "constant")
+      ? items(
+          // The field also holds the commas of `const A, B = 1, 2`.
+          node.childrenForFieldName("name").filter((n) => n.isNamed),
+          "constant"
+        )
       : [];
   }
   if (

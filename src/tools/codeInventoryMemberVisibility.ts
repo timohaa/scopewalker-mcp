@@ -89,9 +89,18 @@ export interface RetroactiveMarks {
   visibility: MethodVisibility;
 }
 
+/** Reads the method name out of a symbol or string literal, unless it is computed. */
+function literalName(node: Parser.SyntaxNode): string[] {
+  if (node.type === "simple_symbol") return [node.text.replace(/^:/, "")];
+  if (!["string", "delimited_symbol", "bare_symbol", "bare_string"].includes(node.type)) return [];
+  const [content, ...rest] = node.namedChildren;
+  return content?.type === "string_content" && rest.length === 0 ? [content.text] : [];
+}
+
 /**
  * Reads Ruby's `private :a, :b` form, which names methods already defined above
- * it. Callers can only apply these once the whole body has been read.
+ * it. Names may also be strings or sit in an array: `private "a"`, `private %i[a b]`.
+ * Callers can only apply these once the whole body has been read.
  */
 export function readRetroactiveMarks(
   node: Parser.SyntaxNode,
@@ -100,9 +109,11 @@ export function readRetroactiveMarks(
   const call = readVisibilityCall(node, language);
   if (!call) return null;
 
-  const names = call.args
-    .filter((arg) => arg.type === "simple_symbol")
-    .map((arg) => arg.text.replace(/^:/, ""));
+  const names = call.args.flatMap((arg) =>
+    ["array", "symbol_array", "string_array"].includes(arg.type)
+      ? arg.namedChildren.flatMap(literalName)
+      : literalName(arg)
+  );
 
   return names.length > 0 ? { names, visibility: call.visibility } : null;
 }
