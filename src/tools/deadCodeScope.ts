@@ -84,6 +84,11 @@ export function hasPrivateModifier(node: Parser.SyntaxNode): boolean {
   );
 }
 
+/** Checks for a `#name` on a TS/JS class member, which only its own class body can spell. */
+export function hasHashName(node: Parser.SyntaxNode): boolean {
+  return node.children.some((child) => child.type === "private_property_identifier");
+}
+
 /**
  * Classifies how far a private method can be reached from.
  *

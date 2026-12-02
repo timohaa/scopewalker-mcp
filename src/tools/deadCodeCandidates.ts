@@ -20,6 +20,7 @@ import {
 import { tokenize } from "./deadCodeReferences.js";
 import {
   type FileScope,
+  hasHashName,
   hasPrivateModifier,
   isHeaderFile,
   isModuleFile,
@@ -44,14 +45,27 @@ const NESTING_TYPES = new Set([
   "method",
   "singleton_method",
   "public_method_definition",
+  // TS/JS and Java static initializers.
+  "class_static_block",
+  "static_initializer",
+  "constructor_declaration",
+  "compact_constructor_declaration",
+  // C++ and Java lambdas.
+  "lambda_expression",
+  // A Rust const or static can initialize from a block that declares items.
+  "const_item",
+  "static_item",
 ]);
 
 /**
  * Checks for a subtree that can hold no candidate: a function body, a
- * TypeScript `declare` block that declares no code, or a Rust trait scope.
+ * TypeScript `declare` block that declares no code, a Java block, or a Rust
+ * trait scope. Java type bodies are not `block` nodes, so any block the walk
+ * reaches is an initializer whose declarations are local.
  */
 function isOpaqueSubtree(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
   if (NESTING_TYPES.has(node.type) || node.type === "ambient_declaration") return true;
+  if (language === "java" && node.type === "block") return true;
   return language === "rust" && isTraitScope(node);
 }
 
@@ -119,8 +133,9 @@ function makeCandidate(
 /**
  * Checks whether a private method may be a hook its base class calls by name.
  *
- * Java's `private` cannot override, and TypeScript rejects a `private` member
- * that clashes with a typed base member, so those two stay candidates. Any
+ * Java's `private` cannot override, TypeScript rejects a `private` member
+ * that clashes with a typed base member, and a `#name` is unreachable outside
+ * its own class body, so those three stay candidates. Any
  * other private method of a subclass, and anything marked `override`, may be
  * the target of a call that lives in an unscanned base.
  */
@@ -139,7 +154,7 @@ function isBaseClassHook(
     );
   }
   if (node.children.some((child) => child.type === "override_modifier")) return true;
-  if (!hasBaseClass(classNode, language)) return false;
+  if (!hasBaseClass(classNode, language) || hasHashName(node)) return false;
   return !(language === "typescript" && hasPrivateModifier(node));
 }
 

@@ -2,15 +2,35 @@ import type Parser from "tree-sitter";
 import { declaredFunction } from "../lib/functionNames.js";
 import type { SupportedLanguage } from "../types/index.js";
 
+/** Java constructor forms, which repeat the type's name without referring to it. */
+export const JAVA_CONSTRUCTOR_TYPES = new Set([
+  "constructor_declaration",
+  "compact_constructor_declaration",
+]);
+
 /** Identifies an in-class C++ constructor or destructor name in its declarator. */
 export function cppLifecycleName(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
   if (node.type !== "function_declarator") return null;
   const name = node.childForFieldName("declarator");
   if (name?.type === "destructor_name") return name;
   if (name?.type !== "identifier") return null;
-  const body = node.parent?.parent;
+  // A templated member sits under one `template_declaration` per parameter list.
+  let body = node.parent?.parent;
+  while (body?.type === "template_declaration") body = body.parent;
   if (body?.type !== "field_declaration_list") return null;
   return body.parent?.childForFieldName("name")?.text === name.text ? name : null;
+}
+
+/** Recognizes a C++ constructor, destructor, operator or conversion operator. */
+function isCppSpecialMember(node: Parser.SyntaxNode): boolean {
+  const declarator = declaredFunction(node)?.fn ?? null;
+  if (declarator === null) return false;
+  // Only a conversion operator (`operator bool()`) has an abstract declarator.
+  return (
+    declarator.type === "abstract_function_declarator" ||
+    cppLifecycleName(declarator) !== null ||
+    declarator.childForFieldName("declarator")?.type === "operator_name"
+  );
 }
 
 /** Recognizes declarations invoked by syntax that does not spell their names. */
@@ -21,19 +41,13 @@ export function implicitlyInvoked(
 ): boolean {
   switch (language) {
     case "java":
-      return node.type === "constructor_declaration";
+      return JAVA_CONSTRUCTOR_TYPES.has(node.type);
     case "typescript":
       return node.type === "method_definition" && name === "constructor";
     case "ruby":
       return node.type === "method" && name === "initialize";
-    case "cpp": {
-      const declarator = declaredFunction(node)?.fn ?? null;
-      return (
-        declarator !== null &&
-        (cppLifecycleName(declarator) !== null ||
-          declarator.childForFieldName("declarator")?.type === "operator_name")
-      );
-    }
+    case "cpp":
+      return isCppSpecialMember(node);
     default:
       return false;
   }

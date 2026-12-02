@@ -58,6 +58,37 @@ it.each([
   ],
   ["sample.go", "package p\nconst input = 1\nconst _ = input\nconst _unused = 2", ["_unused"], []],
   [
+    "blank.go",
+    "package p\ntype T struct{}\nfunc _() {}\ntype _ struct{}\nfunc (T) _() {}\nfunc unused() T { return T{} }",
+    ["unused"],
+    [],
+  ],
+  [
+    "hooks.ts",
+    "import { Transform } from 'node:stream';\nexport class Detector extends Transform { _flush(): void {} #unusedHash(): void {} }",
+    ["#unusedHash"],
+    ["Detector"],
+  ],
+  [
+    "hooks.js",
+    "import { Transform } from 'node:stream';\nexport class Detector extends Transform { _flush() {} #unusedHash() {} static #unusedStatic() {} #used() {} run() { this.#used(); } }",
+    ["#unusedHash", "#unusedStatic"],
+    ["Detector"],
+  ],
+  ["templatedPrivate.cpp", "class Box { template <typename T> Box(T) {} };", [], ["Box"]],
+  [
+    "templatedPublic.cpp",
+    "struct Box { template <typename T> explicit Box(T) {} template <typename T> Box(T, T); };",
+    [],
+    ["Box"],
+  ],
+  [
+    "Point.java",
+    "record Point(int x, int y) { Point { if (x < 0) throw new IllegalArgumentException(); } }",
+    ["Point"],
+    [],
+  ],
+  [
     "sample.rs",
     "const INPUT: i32 = 1; const _: i32 = INPUT; const _unused: () = ();",
     ["_unused"],
@@ -97,6 +128,8 @@ it.each([
   ['#define TEXT R"tag(##)tag"', true],
   ["#define JOIN(a,b) a /* ## */ ## b", false],
   ["#define JOIN(a,b) a \\" + "\n## b", false],
+  ["#define JOIN(a,b) 1'000 + a ## b + 2'000", false],
+  ["#define TEXT 1'000 + '##' + 2'000", true],
 ])("recognizes token pasting in %s", async (directive, report) => {
   const result = await scan("macro.cpp", directive + "\nstatic int unused(){return 1;}\n");
   expect(result.dead_code.map((item) => item.name)).toEqual(report ? ["unused"] : []);

@@ -48,8 +48,8 @@ export function isExcludedName(
   language: SupportedLanguage,
   type: DeadCodeSymbolType
 ): boolean {
-  if ((language === "go" || language === "rust") && type === "constant" && name === "_")
-    return true;
+  // A blank declaration is compiled and checked but can never be referenced.
+  if ((language === "go" || language === "rust") && name === "_") return true;
   if (ENTRY_POINT_NAMES[language]?.has(name) === true) return true;
   if (language === "go") return GO_TEST_NAME.test(name);
   if (language === "python") {
@@ -144,6 +144,32 @@ function hasJavaAnnotation(node: Parser.SyntaxNode): boolean {
   );
 }
 
+const C_ATTRIBUTE_TYPES = new Set([
+  "attribute_specifier",
+  "attribute_declaration",
+  "attributed_declarator",
+]);
+
+/** Checks a node's direct children for a GNU `__attribute__` or a `[[...]]` attribute. */
+function holdsCAttribute(node: Parser.SyntaxNode): boolean {
+  return node.children.some((child) => C_ATTRIBUTE_TYPES.has(child.type));
+}
+
+/**
+ * Checks for a C/C++ attribute anywhere it can attach to a declaration.
+ *
+ * It may sit among the specifiers, at any level of the declarator chain
+ * (`void f [[a]] ()`, `void f(void) __attribute__((a))`), or on the
+ * `declaration` that wraps a type specifier (`[[a]] class C {};`,
+ * `struct S {} __attribute__((a));`).
+ */
+function hasCAttribute(node: Parser.SyntaxNode): boolean {
+  if (node.parent?.type === "declaration" && holdsCAttribute(node.parent)) return true;
+  for (let part: Parser.SyntaxNode | null = node; part; part = part.childForFieldName("declarator"))
+    if (holdsCAttribute(part)) return true;
+  return false;
+}
+
 /**
  * Checks for an annotation, decorator or attribute on a declaration.
  *
@@ -163,12 +189,20 @@ function hasAnnotation(node: Parser.SyntaxNode, language: SupportedLanguage): bo
       return hasActiveRustAttribute(node);
     case "c":
     case "cpp":
-      return node.children.some(
-        (child) => child.type === "attribute_specifier" || child.type === "attribute_declaration"
-      );
+      return hasCAttribute(node);
     default:
       return false;
   }
+}
+
+/**
+ * Checks for a TypeScript function signature, which has no body to be dead.
+ *
+ * It is an overload of the implementation that follows it, or it declares a
+ * function that other code provides.
+ */
+function isBodilessSignature(node: Parser.SyntaxNode): boolean {
+  return node.type === "function_signature";
 }
 
 /** Checks whether a declaration must never be reported as dead. */
@@ -180,6 +214,7 @@ export function isExcludedDeclaration(
 ): boolean {
   return (
     isExcludedName(name, language, type) ||
+    isBodilessSignature(node) ||
     hasAnnotation(node, language) ||
     implicitlyInvoked(node, name, language)
   );
@@ -195,8 +230,10 @@ export function hasTokenPasting(code: string): boolean {
   if (!logical.includes("##")) return false;
   // A raw string ends at its own delimiter. Replace literals with a token so
   // adjacent punctuation cannot become a directive or paste by accident.
+  // A number is consumed whole so a C++14 digit separator (`1'000`) cannot open
+  // a character literal that swallows a paste.
   const tokens = logical.replace(
-    /R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    /(?<![\w$])\.?\d(?:'?[\w.])*|R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
     (token) => (token.startsWith("/") ? " " : "L")
   );
   return /^[^\S\n]*#[^\S\n]*define\b[^\n]*##/m.test(tokens);

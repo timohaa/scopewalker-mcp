@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
 import { detectLanguage, parseCode } from "../lib/treeSitter.js";
 import {
@@ -72,7 +72,7 @@ async function scanFiles(scan: SourceScan): Promise<ScanResult> {
 
       // A declaration file describes code that lives elsewhere, so it declares
       // no candidate. Its names still reference the implementations they type.
-      if (fullPath.endsWith(".d.ts")) continue;
+      if (/\.d\.[cm]?ts$/.test(fullPath)) continue;
       candidates.push(...collectCandidates(tree.rootNode, language, relativePath, code));
     } catch {
       // One unparsable file must not abort the scan; it counts as skipped.
@@ -117,16 +117,7 @@ export function registerDeadCodeTool(server: McpServer, context: ToolContext): v
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      const filePaths = isDirectory
-        ? await findFiles({
-            cwd: resolvedPath,
-            allowedRoot: pathValidation.allowedRoot,
-            includeHidden: args.include_hidden,
-            ignorePatterns: args.ignore_patterns,
-            extensions: args.extensions,
-            maxDepth: args.max_depth,
-          })
-        : [resolvedPath];
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const scan = await scanFiles({
         filePaths,

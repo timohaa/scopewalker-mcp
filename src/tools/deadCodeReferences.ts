@@ -1,7 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeCandidate, DeadCodeItem, SupportedLanguage } from "../types/index.js";
 import { readRetroactiveMarks } from "./codeInventoryMemberVisibility.js";
-import { cppLifecycleName } from "./deadCodeImplicit.js";
+import { cppLifecycleName, JAVA_CONSTRUCTOR_TYPES } from "./deadCodeImplicit.js";
 
 // Matches an identifier in any grammar: Unicode letters plus the `_`/`$` that
 // JS, PHP-style and Go generated names use. Applied to raw leaf text, so it also
@@ -70,7 +70,7 @@ function referenceChildren(
   const name =
     language === "cpp"
       ? cppLifecycleName(node)
-      : language === "java" && node.type === "constructor_declaration"
+      : language === "java" && JAVA_CONSTRUCTOR_TYPES.has(node.type)
         ? node.childForFieldName("name")
         : null;
   return name ? node.children.filter((child) => child.id !== name.id) : node.children;
