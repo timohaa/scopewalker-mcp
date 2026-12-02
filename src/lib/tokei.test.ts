@@ -1,4 +1,5 @@
-import { copyFile, mkdir, rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -34,36 +35,16 @@ afterAll(async () => {
 });
 
 describe("analyze - extension filtering", () => {
-  it("maps tsx to tokei's TSX language and returns its entries", async () => {
-    const result = await analyze(testDir, { isDirectory: true, extensions: ["tsx"] });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      const names = reportNames(result.data);
-      expect(names.some((name) => name.endsWith("component.tsx"))).toBe(true);
-      expect(names.some((name) => name.endsWith("util.ts"))).toBe(false);
-      expect(result.data.TSX?.reports).toHaveLength(1);
-    }
-  });
-
-  it("maps jsx to tokei's JSX language and returns its entries", async () => {
-    const result = await analyze(testDir, { isDirectory: true, extensions: ["jsx"] });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      const names = reportNames(result.data);
-      expect(names.some((name) => name.endsWith("widget.jsx"))).toBe(true);
-      expect(names.some((name) => name.endsWith("component.tsx"))).toBe(false);
-    }
-  });
-
-  it("passes unmapped extensions through so only matching files are counted", async () => {
-    const result = await analyze(testDir, { isDirectory: true, extensions: ["zig"] });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      const names = reportNames(result.data);
-      expect(names.some((name) => name.endsWith("main.zig"))).toBe(true);
-      expect(names.some((name) => name.endsWith("util.ts"))).toBe(false);
-      expect(names.some((name) => name.endsWith("component.tsx"))).toBe(false);
-    }
+  it.each([
+    ["tsx", "TSX", "component.tsx"],
+    ["jsx", "JSX", "widget.jsx"],
+    // Unmapped extensions pass through, so only matching files are counted.
+    ["zig", "Zig", "main.zig"],
+  ])("counts only %s files, under tokei's %s language", async (extension, language, file) => {
+    const result = await analyze(testDir, { isDirectory: true, extensions: [extension] });
+    if (!result.success) throw new Error(JSON.stringify(result.error));
+    expect(reportNames(result.data)).toEqual([join(testDir, file)]);
+    expect(result.data[language]?.reports).toHaveLength(1);
   });
 
   it("returns an empty result for an unrecognized extension instead of all languages", async () => {
@@ -132,6 +113,16 @@ it.each(["repo", "build/repo"])("anchors excludes to the scan root at %s", async
   }
 });
 
+it.each([[[""]], [["   "]], [["", "dist"]]])(
+  "treats blank exclude patterns %j as matching nothing",
+  async (exclude) => {
+    const result = await analyze(testDir, { isDirectory: true, extensions: ["ts"], exclude });
+    if (!result.success) throw new Error(JSON.stringify(result.error));
+    expect(reportNames(result.data)).toContain(join(testDir, "util.ts"));
+    expect(reportNames(result.data)).toContain(join(testDir, "vendor/lib.ts"));
+  }
+);
+
 it("identifies a missing scan directory", async () => {
   const path = join(testDir, "missing");
   expect(await analyze(path, { isDirectory: true })).toMatchObject({
@@ -150,6 +141,36 @@ it("resolves relative PATH entries from the server working directory", async () 
       data: { TypeScript: { reports: [{ name: join(testDir, "util.ts") }] } },
     });
   } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+/** Finds the installed tokei binary so a test can place a copy elsewhere. */
+function installedTokei(): string {
+  const name = process.platform === "win32" ? "tokei.exe" : "tokei";
+  const found = (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter(Boolean)
+    .map((dir) => join(dir, name))
+    .find((candidate) => existsSync(candidate));
+  if (found === undefined) throw new Error("tokei is not installed");
+  return found;
+}
+
+it("does not run a tokei binary from the working directory for an empty PATH segment", async () => {
+  const dir = await realpath(await scratchDir());
+  const name = process.platform === "win32" ? "tokei.exe" : "tokei";
+  await copyFile(installedTokei(), join(dir, name));
+  await chmod(join(dir, name), 0o755);
+  vi.stubEnv("PATH", ["", join(dir, "absent"), ""].join(delimiter));
+  vi.spyOn(process, "cwd").mockReturnValue(dir);
+  try {
+    expect(await analyze(join(testDir, "util.ts"), { isDirectory: false })).toMatchObject({
+      success: false,
+      error: { error: { code: "TOOL_NOT_AVAILABLE" } },
+    });
+  } finally {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
   }
 });

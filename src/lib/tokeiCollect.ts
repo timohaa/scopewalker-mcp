@@ -42,7 +42,10 @@ function isExecError(err: unknown): err is ExecError {
 function findTokeiExecutable(): string | undefined {
   const name = process.platform === "win32" ? "tokei.exe" : "tokei";
   const searchPath = process.env.PATH ?? (process.platform === "win32" ? "" : "/usr/bin:/bin");
-  for (const directory of searchPath.split(delimiter)) {
+  for (const segment of searchPath.split(delimiter)) {
+    // Windows allows quoted entries. An empty entry would resolve to the working directory.
+    const directory = process.platform === "win32" ? segment.replace(/^"(.*)"$/, "$1") : segment;
+    if (directory === "") continue;
     const candidate = resolve(directory, name);
     try {
       accessSync(candidate, constants.X_OK);

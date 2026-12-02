@@ -143,6 +143,8 @@ async function visit(walk: Walk, dir: string, parents: Rules[], depth: number): 
     objectMode: true,
     dot: walk.includeHidden,
     followSymbolicLinks: false,
+    // An unreadable directory contributes no files instead of failing the scan.
+    suppressErrors: true,
   });
   for (const { dirent: entry } of entries) {
     const path = join(dir, entry.name);
@@ -164,16 +166,20 @@ async function visit(walk: Walk, dir: string, parents: Rules[], depth: number): 
 export async function findFiles(options: GlobOptions): Promise<string[]> {
   const { cwd, maxDepth = Infinity, includeHidden = false } = options;
   const inherited = await ancestorRules(cwd, options.allowedRoot ?? cwd);
-  if (inherited === null) return [];
+  const extensions = normalizeExtensions(options.extensions);
+  const accepted = extensions.filter((ext) => EXTENSION_PATTERN.test(ext));
+  // An empty filter means "every file", so a list with no usable entry must not reach it.
+  if (inherited === null || (extensions.length > 0 && accepted.length === 0)) return [];
   const walk: Walk = {
     cwd,
     maxDepth,
     includeHidden,
-    defaults: ignore().add(defaultPatterns),
-    user: { directory: cwd, matcher: ignore().add(options.ignorePatterns ?? []) },
-    extensions: normalizeExtensions(options.extensions).filter((ext) =>
-      EXTENSION_PATTERN.test(ext)
-    ),
+    defaults: ignore({ ignorecase: false }).add(defaultPatterns),
+    user: {
+      directory: cwd,
+      matcher: ignore({ ignorecase: false }).add(options.ignorePatterns ?? []),
+    },
+    extensions: accepted,
     files: [],
   };
   await visit(walk, cwd, inherited, 1);

@@ -1,6 +1,8 @@
-import { basename, dirname, relative } from "node:path";
+import { basename, dirname, relative, sep } from "node:path";
+import ignore from "ignore";
 import type { ErrorResponse, LineStats } from "../types/index.js";
 import { matchesExtension, normalizeExtensions } from "./extensions.js";
+import { DEFAULT_IGNORE_PATTERNS } from "./glob.js";
 import { collectTokeiOutput, toAnalysisResult } from "./tokeiCollect.js";
 
 // Tokei JSON output structure
@@ -35,6 +37,11 @@ function countReportLines(stats: ReportStats): LineStats {
   return { total: blanks + code + comments, code, blank: blanks, comment: comments };
 }
 
+/** Expresses a report name relative to a directory with `/` separators on every platform. */
+function relativeName(base: string, name: string): string {
+  return relative(base, name).split(sep).join("/");
+}
+
 /** Yields one host file per report, including lines of embedded languages. */
 export function* fileReports(
   data: TokeiOutput,
@@ -42,7 +49,7 @@ export function* fileReports(
 ): Generator<{ name: string; path: string; lines: LineStats }> {
   for (const language of Object.values(data)) {
     for (const { name, stats } of language.reports) {
-      yield { name, path: relative(base, name) || name, lines: countReportLines(stats) };
+      yield { name, path: relativeName(base, name) || name, lines: countReportLines(stats) };
     }
   }
 }
@@ -161,17 +168,37 @@ export async function analyze(path: string, options: TokeiOptions): Promise<Toke
   // Tokei matches exclusions against the supplied target and its descendants.
   const cwd = options.isDirectory ? path : dirname(path);
   const target = options.isDirectory ? "." : `./${basename(path)}`;
-  const result = await collectTokeiOutput(buildArgs(target, options), cwd);
+  const { cli, rules } = splitExcludes(options.exclude ?? []);
+  const result = await collectTokeiOutput(buildArgs(target, { ...options, exclude: cli }), cwd);
   const analysis = toAnalysisResult(result, path, cwd);
-  if (analysis.success && options.extensions !== undefined) {
+  if (analysis.success) {
     const extensions = normalizeExtensions(options.extensions);
+    const excluded = ignore({ ignorecase: false }).add(rules);
     for (const language of Object.values(analysis.data)) {
-      language.reports = language.reports.filter((report) =>
-        matchesExtension(report.name, extensions)
+      language.reports = language.reports.filter(
+        (report) =>
+          matchesExtension(report.name, extensions) &&
+          !excluded.ignores(relativeName(cwd, report.name))
       );
     }
   }
   return analysis;
+}
+
+/**
+ * Splits exclude patterns into those tokei applies and those matched on its output.
+ *
+ * Tokei has no un-ignore rule, so `--exclude=!README.md` re-includes nothing. Caller
+ * patterns that hold a negation are therefore matched here as one ordered gitignore
+ * list, the way `findFiles` reads them. The default patterns stay with tokei because
+ * `findFiles` never lets a caller pattern reopen them.
+ */
+function splitExcludes(exclude: string[]): { cli: string[]; rules: string[] } {
+  const isDefault = (pattern: string): boolean => DEFAULT_IGNORE_PATTERNS.includes(pattern);
+  const custom = exclude.filter((pattern) => !isDefault(pattern));
+  return custom.some((pattern) => pattern.startsWith("!"))
+    ? { cli: exclude.filter(isDefault), rules: custom }
+    : { cli: exclude, rules: [] };
 }
 
 /** Builds CLI arguments for tokei invocation. */
@@ -185,10 +212,9 @@ function buildArgs(path: string, options: TokeiOptions): string[] {
     args.push(`--types=${languages.join(",")}`);
   }
 
-  if (options.exclude !== undefined && options.exclude.length > 0) {
-    for (const pattern of options.exclude) {
-      args.push(`--exclude=${pattern}`);
-    }
+  for (const pattern of options.exclude ?? []) {
+    // A blank gitignore pattern matches nothing, but tokei reads it as "exclude everything".
+    if (pattern.trim() !== "") args.push(`--exclude=${pattern}`);
   }
 
   if (options.isDirectory && options.maxDepth !== undefined) {

@@ -1,33 +1,21 @@
-import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { scratchDir } from "../testUtils/scratchDir.js";
 import { findFiles } from "./glob.js";
 
 const fixturesDir = resolve(import.meta.dirname, "../__fixtures__");
 
 describe("glob - findFiles", () => {
-  it("finds all files in a directory", async () => {
+  it("finds every file in a directory, sorted", async () => {
     const files = await findFiles({ cwd: fixturesDir });
-    expect(files.length).toBeGreaterThan(0);
-    expect(files).toContain("sample.ts");
-    expect(files).toContain("sample.py");
-    expect(files).toContain("sample.go");
+    expect(files).toEqual(["sample.go", "sample.py", "sample.ts"]);
   });
 
-  it("filters by extension", async () => {
-    const files = await findFiles({
-      cwd: fixturesDir,
-      extensions: [".ts"],
-    });
-    expect(files).toEqual(["sample.ts"]);
-  });
-
-  it("filters by extension case-insensitively (M11)", async () => {
-    const files = await findFiles({
-      cwd: fixturesDir,
-      extensions: [".TS"],
-    });
+  // M11: an upper-case filter must match a lower-case extension.
+  it.each([".ts", ".TS"])("filters by extension %s case-insensitively", async (extension) => {
+    const files = await findFiles({ cwd: fixturesDir, extensions: [extension] });
     expect(files).toEqual(["sample.ts"]);
   });
 
@@ -52,11 +40,6 @@ describe("glob - findFiles", () => {
     expect(withTools.some((f) => f.startsWith("tools/"))).toBe(true);
     expect(withoutTools.some((f) => f.startsWith("tools/"))).toBe(false);
     expect(withoutTools.length).toBeLessThan(withTools.length);
-  });
-
-  it("returns sorted list", async () => {
-    const files = await findFiles({ cwd: fixturesDir });
-    expect(files).toEqual(["sample.go", "sample.py", "sample.ts"]);
   });
 });
 
@@ -86,25 +69,21 @@ describe("glob - symlink confinement", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it("excludes symlinked files and directories", async () => {
-    const files = await findFiles({ cwd: root });
-    expect(files).toEqual(["real.ts"]);
-  });
-
-  it("does not hang or throw on a symlink cycle", async () => {
+  it("excludes symlinked files and directories and terminates on a symlink cycle", async () => {
     await expect(findFiles({ cwd: root })).resolves.toEqual(["real.ts"]);
   });
 
-  it("ignores extension entries that would escape the scanned root", async () => {
-    const files = await findFiles({
-      cwd: root,
-      extensions: ["ts,../../outside/*"],
-    });
+  it("drops an extension entry that would escape the scanned root and keeps the valid ones", async () => {
+    const files = await findFiles({ cwd: root, extensions: ["ts", "../../outside/*"] });
     expect(files).toEqual(["real.ts"]);
-
-    const unfilteredBehavior = await findFiles({ cwd: root, extensions: ["}{"] });
-    expect(unfilteredBehavior).toEqual(["real.ts"]);
   });
+
+  it.each([["ts,../../outside/*"], ["}{"], ["}{", "*"]])(
+    "matches no file when every extension entry is invalid: %j",
+    async (...extensions) => {
+      expect(await findFiles({ cwd: root, extensions })).toEqual([]);
+    }
+  );
 });
 
 it("inherits scoped repository ignores and prunes excluded directories", async () => {
@@ -157,4 +136,35 @@ it("visits directories reopened by nested rules without following linked ignore 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("skips an unreadable directory and keeps its readable siblings", async () => {
+  const root = await scratchDir();
+  const locked = join(root, "locked");
+  await mkdir(locked);
+  await writeFile(join(locked, "unreachable.ts"), "");
+  await writeFile(join(root, "open.ts"), "");
+  await chmod(locked, 0o000);
+  try {
+    expect(await findFiles({ cwd: root })).toEqual(["open.ts"]);
+  } finally {
+    // Restores access so the scratch directory can be removed.
+    await chmod(locked, 0o700);
+  }
+});
+
+it("matches default and caller ignore patterns case-sensitively", async () => {
+  const root = await scratchDir();
+  for (const dir of ["Out", "Build", "dist"]) {
+    await mkdir(join(root, dir));
+    await writeFile(join(root, dir, "file.ts"), "");
+  }
+  await writeFile(join(root, "Foo.ts"), "");
+  await writeFile(join(root, "bar.ts"), "");
+  expect(await findFiles({ cwd: root, ignorePatterns: ["foo.ts", "Bar.ts"] })).toEqual([
+    "Build/file.ts",
+    "Foo.ts",
+    "Out/file.ts",
+    "bar.ts",
+  ]);
 });
