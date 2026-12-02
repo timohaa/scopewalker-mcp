@@ -1,6 +1,6 @@
 import type Parser from "tree-sitter";
 import { describe, expect, it } from "vitest";
-import { parseCode } from "../lib/treeSitter.js";
+import { firstNodeOfType, parseRoot } from "../testUtils/syntaxNodes.js";
 import type { SupportedLanguage } from "../types/index.js";
 import { hasDocumentation } from "./documentationCoverageAnalysis.js";
 import { getDocumentableNode } from "./documentationCoverageNodeDetection.js";
@@ -19,9 +19,6 @@ async function documentablesOf(
   code: string,
   language: SupportedLanguage
 ): Promise<Record<string, { type: string; lineCount: number }>> {
-  const tree = await parseCode(code, language);
-  if (tree === null) throw new Error(`Failed to parse ${language}`);
-
   const found: Record<string, { type: string; lineCount: number }> = {};
 
   /** Records every documentable node in the subtree by name. */
@@ -31,7 +28,7 @@ async function documentablesOf(
     for (const child of node.children) walk(child);
   }
 
-  walk(tree.rootNode);
+  walk(await parseRoot(code, language));
   return found;
 }
 
@@ -41,21 +38,7 @@ async function isDocumented(
   language: SupportedLanguage,
   nodeType: string
 ): Promise<boolean> {
-  const tree = await parseCode(code, language);
-  if (tree === null) throw new Error(`Failed to parse ${language}`);
-
-  /** Returns the first node of the requested type in depth-first order. */
-  function find(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
-    if (node.type === nodeType) return node;
-    for (const child of node.children) {
-      const found = find(child);
-      if (found !== null) return found;
-    }
-    return null;
-  }
-
-  const target = find(tree.rootNode);
-  if (target === null) throw new Error(`No ${nodeType} in ${language} source`);
+  const target = await firstNodeOfType(code, language, nodeType);
   return hasDocumentation(target, code.split("\n"), language);
 }
 
@@ -126,63 +109,81 @@ describe("getDocumentableNode - parent-context rules", () => {
   });
 });
 
-describe("hasDocumentation - sibling and lookback scanning", () => {
-  it("finds a JSDoc block directly above a function", async () => {
-    const code = `/** Builds it. */\nfunction build() {}`;
-    expect(await isDocumented(code, "typescript", "function_declaration")).toBe(true);
-  });
+const TS_FN = "function_declaration";
+const PY_FN = "function_definition";
 
-  it("reports undocumented when only a plain line comment precedes", async () => {
-    const code = `// just a note\nfunction build() {}`;
-    expect(await isDocumented(code, "typescript", "function_declaration")).toBe(false);
-  });
-
-  it("rejects a doc comment separated by a blank line", async () => {
-    const code = `/** Builds it. */\n\nfunction build() {}`;
-    expect(await isDocumented(code, "typescript", "function_declaration")).toBe(false);
-  });
-
-  it("looks past a decorator between the doc comment and the declaration", async () => {
-    const code = `class C {\n  /** Runs it. */\n  @log()\n  run() {}\n}`;
-    expect(await isDocumented(code, "typescript", "method_definition")).toBe(true);
-  });
-
-  it("finds a multi-line JSDoc block", async () => {
-    const code = `/**\n * Builds it.\n * @returns nothing\n */\nfunction build() {}`;
-    expect(await isDocumented(code, "typescript", "function_declaration")).toBe(true);
-  });
-
-  it("reports undocumented when nothing precedes the declaration", async () => {
-    expect(await isDocumented(`function build() {}`, "typescript", "function_declaration")).toBe(
-      false
-    );
-  });
-
-  it("finds a Python docstring inside the function body", async () => {
-    const code = `def build():\n    """Builds it."""\n    pass`;
-    expect(await isDocumented(code, "python", "function_definition")).toBe(true);
-  });
-
-  it("keeps a Python class docstring from documenting its first method", async () => {
-    const code = `class Holder:\n    """Holds things."""\n    def bare_method(self): pass`;
-    expect(await isDocumented(code, "python", "function_definition")).toBe(false);
-  });
-
-  it("does not accept a Python # comment as documentation", async () => {
-    const code = `# Builds it.\ndef build():\n    pass`;
-    expect(await isDocumented(code, "python", "function_definition")).toBe(false);
-  });
-
-  it("finds a Go doc comment above the function", async () => {
-    const code = `package m\n\n// Build builds it.\nfunc Build() {}`;
-    expect(await isDocumented(code, "go", "function_declaration")).toBe(true);
-  });
-
-  it("finds a Rust /// doc comment", async () => {
-    const code = `/// Builds it.\nfn build() {}`;
-    expect(await isDocumented(code, "rust", "function_item")).toBe(true);
-  });
-});
+it.each([
+  [
+    "a JSDoc block directly above a function",
+    `/** Builds it. */\nfunction build() {}`,
+    "typescript",
+    TS_FN,
+    true,
+  ],
+  [
+    "only a plain line comment above",
+    `// just a note\nfunction build() {}`,
+    "typescript",
+    TS_FN,
+    false,
+  ],
+  [
+    "a doc comment separated by a blank line",
+    `/** Builds it. */\n\nfunction build() {}`,
+    "typescript",
+    TS_FN,
+    false,
+  ],
+  [
+    "a decorator between the doc comment and the declaration",
+    `class C {\n  /** Runs it. */\n  @log()\n  run() {}\n}`,
+    "typescript",
+    "method_definition",
+    true,
+  ],
+  [
+    "a multi-line JSDoc block",
+    `/**\n * Builds it.\n * @returns nothing\n */\nfunction build() {}`,
+    "typescript",
+    TS_FN,
+    true,
+  ],
+  ["nothing above the declaration", `function build() {}`, "typescript", TS_FN, false],
+  [
+    "a Python docstring inside the function body",
+    `def build():\n    """Builds it."""\n    pass`,
+    "python",
+    PY_FN,
+    true,
+  ],
+  [
+    "a Python class docstring above its first method",
+    `class Holder:\n    """Holds things."""\n    def bare_method(self): pass`,
+    "python",
+    PY_FN,
+    false,
+  ],
+  [
+    "a Python # comment above the def",
+    `# Builds it.\ndef build():\n    pass`,
+    "python",
+    PY_FN,
+    false,
+  ],
+  [
+    "a Go doc comment above the function",
+    `package m\n\n// Build builds it.\nfunc Build() {}`,
+    "go",
+    TS_FN,
+    true,
+  ],
+  ["a Rust /// doc comment", `/// Builds it.\nfn build() {}`, "rust", "function_item", true],
+] as const)(
+  "hasDocumentation given %s returns %s",
+  async (_case, code, language, nodeType, expected) => {
+    expect(await isDocumented(code, language, nodeType)).toBe(expected);
+  }
+);
 
 it.each([
   ['("one" r"two")', true],

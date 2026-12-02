@@ -59,15 +59,32 @@ export function cVisibility(node: Parser.SyntaxNode): CVisibility {
 }
 
 /**
+ * Splits a qualified name at each `::` outside template arguments, so the
+ * `ns::Wrap<T>` inside `Box<ns::Wrap<T>>::get` stays within its segment.
+ */
+function splitScopes(name: string): string[] {
+  const segments: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < name.length; index++) {
+    if (name[index] === "<") depth++;
+    else if (name[index] === ">") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && name.startsWith("::", index)) {
+      segments.push(name.slice(start, index));
+      start = index + 2;
+      index++;
+    }
+  }
+  return [...segments, name.slice(start)];
+}
+
+/**
  * Drops template arguments from each `::` segment, so the out-of-line
  * `Box<T>::get` matches the `get` declared inside `template <class T> class Box`.
  * Operator segments keep their angle brackets (`operator<<`).
  */
 function normalizeQualifiedName(name: string): string {
-  return name
-    .replace(/\s+/g, "")
-    .replace(/^::/, "")
-    .split("::")
+  return splitScopes(name.replace(/\s+/g, "").replace(/^::/, ""))
     .map((segment) => {
       if (segment.startsWith("operator")) return segment;
       let stripped = segment;

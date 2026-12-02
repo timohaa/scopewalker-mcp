@@ -21,6 +21,23 @@ const DECLARATION_WRAPPERS = new Set([
   "public_field_definition",
 ]);
 
+/** C/C++ records, which a typedef, member or variable declaration can carry as its type. */
+const C_RECORD_SPECIFIERS = new Set([
+  "class_specifier",
+  "struct_specifier",
+  "union_specifier",
+  "enum_specifier",
+]);
+
+/**
+ * C/C++ statements that start with the record they define: `typedef struct P {} P;`,
+ * a nested `struct Inner {};` member, and `struct Cfg {} cfg;`.
+ */
+const C_RECORD_STATEMENTS = new Set(["type_definition", "field_declaration", "declaration"]);
+
+/** Ruby definitions, which return their name so `private def a` can take it. */
+const RUBY_DEFINITIONS = new Set(["method", "singleton_method"]);
+
 /**
  * C++ parents whose leading line belongs to the declaration they wrap. The
  * `template <typename T>` line and `extern "C"` sit above the declarator, so
@@ -62,8 +79,33 @@ function canWiden(node: Parser.SyntaxNode): boolean {
   return previous.startPosition.row === node.startPosition.row;
 }
 
+/** True when a C/C++ statement declares the record as its own type. */
+function isRecordStatement(node: Parser.SyntaxNode, parent: Parser.SyntaxNode): boolean {
+  return (
+    C_RECORD_SPECIFIERS.has(node.type) &&
+    C_RECORD_STATEMENTS.has(parent.type) &&
+    parent.childForFieldName("type")?.id === node.id
+  );
+}
+
+/**
+ * True for either step of the climb from a Ruby `def` to the call that takes it
+ * as its first argument on the same line (`private def a`).
+ */
+function isRubyModifierCall(node: Parser.SyntaxNode, parent: Parser.SyntaxNode): boolean {
+  const definition = node.type === "argument_list" ? node.firstNamedChild : node;
+  const call = node.type === "argument_list" ? parent : parent.parent;
+  if (definition === null || !RUBY_DEFINITIONS.has(definition.type)) return false;
+  return (
+    call?.type === "call" &&
+    call.childForFieldName("arguments")?.firstNamedChild?.id === definition.id &&
+    call.startPosition.row === definition.startPosition.row
+  );
+}
+
 /** True when a node's parent belongs to the same declaration as the node. */
 function isWrappedBy(node: Parser.SyntaxNode, parent: Parser.SyntaxNode): boolean {
+  if (isRecordStatement(node, parent) || isRubyModifierCall(node, parent)) return true;
   if (parent.type === "variable_declarator")
     return parent.childForFieldName("value")?.id === node.id;
   if (node.type === "variable_declarator") {
@@ -88,9 +130,12 @@ function widenThroughWrappers(node: Parser.SyntaxNode): Parser.SyntaxNode {
 /**
  * True when a Doxygen trailing comment (`int x(); ///< ...`) follows a C/C++
  * declaration on its last line. That form documents the declaration before it.
+ * After a record it documents the variable or member the statement declares,
+ * except in a typedef, where the record and the declared name are one type.
  */
 export function hasTrailingDoc(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
-  if (!isCFamily(language) || node.type.endsWith("_specifier")) return false;
+  if (!isCFamily(language)) return false;
+  if (node.type.endsWith("_specifier") && node.parent?.type !== "type_definition") return false;
   const declaration = widenThroughWrappers(node);
   const next = declaration.nextSibling;
   return (

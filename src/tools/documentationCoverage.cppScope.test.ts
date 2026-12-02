@@ -143,6 +143,24 @@ T Box<T>::get() const { return T(); }
     expect(result.undocumented_items).toEqual([]);
   });
 
+  it("matches a specialisation whose template argument is itself qualified", async () => {
+    const result = await scan("pair-qualified-argument", {
+      "box.hpp": `/// A box.
+template <typename T>
+class Box {
+public:
+  /// Reads the value.
+  T get();
+};
+`,
+      "box.cpp": `template <typename T>
+T Box<ns::Wrap<T>>::get() { return T(); }
+`,
+    });
+    expect(result.undocumented_items).toEqual([]);
+    expect(result.summary.total_symbols).toBe(2);
+  });
+
   it("leaves out the definition of a private member", async () => {
     const result = await scan("pair-private", {
       "widget.hpp": `/// A widget.

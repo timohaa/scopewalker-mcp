@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { findFiles } from "../lib/glob.js";
+import { findScanFiles } from "../lib/scanFiles.js";
 import { walkSourceFiles, type SourceScan } from "../lib/sourceFileWalker.js";
 import { detectLanguage, parseCode } from "../lib/treeSitter.js";
 import { documentationCoverageResultSchema } from "../types/index.js";
@@ -65,16 +65,7 @@ export function registerDocumentationCoverageTool(server: McpServer, context: To
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      const filePaths = isDirectory
-        ? await findFiles({
-            cwd: resolvedPath,
-            allowedRoot: pathValidation.allowedRoot,
-            includeHidden: args.include_hidden,
-            ignorePatterns: args.ignore_patterns,
-            extensions: args.extensions,
-            maxDepth: args.max_depth,
-          })
-        : [resolvedPath];
+      const filePaths = await findScanFiles(pathValidation, args);
 
       const analysis = await analyzeCoverage(
         { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },

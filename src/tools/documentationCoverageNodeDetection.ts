@@ -10,6 +10,7 @@ export interface DocumentableNode {
 
 const FUNC_TYPES = [
   "function_declaration",
+  "generator_function_declaration",
   "function_definition",
   "function_item",
   "function_expression",
@@ -61,7 +62,13 @@ function isDefinedRecord(node: Parser.SyntaxNode): boolean {
   return node.children.some((child) => C_RECORD_BODIES.includes(child.type));
 }
 
-/** True for a TS class field whose value is a function (`handleClick = () => {}`). */
+// A class field is `public_field_definition` in TypeScript and `field_definition` in JavaScript.
+const CLASS_FIELD_TYPES = ["public_field_definition", "field_definition"];
+
+// Function forms that can lack a name of their own and take the one they are bound to.
+const BINDABLE_FUNCTION_TYPES = ["arrow_function", "function_expression", "generator_function"];
+
+/** True for a class field whose value is a function (`handleClick = () => {}`). */
 function isFunctionValuedField(node: Parser.SyntaxNode): boolean {
   return node.children.some(
     (child) => child.type === "arrow_function" || child.type === "function_expression"
@@ -98,7 +105,7 @@ function classifyFieldOrSignature(node: Parser.SyntaxNode): DocumentableType | n
       : null;
   }
 
-  if (node.type === "public_field_definition") {
+  if (CLASS_FIELD_TYPES.includes(node.type)) {
     return isFunctionValuedField(node) ? "method" : null;
   }
 
@@ -162,21 +169,21 @@ function isExemptCppDeclaration(node: Parser.SyntaxNode): boolean {
 
 /** Returns documentable info if node is a function, class, or method. */
 export function getDocumentableNode(node: Parser.SyntaxNode): DocumentableNode | null {
-  if (node.type === "arrow_function") {
-    return getNamedArrowFunction(node);
-  }
+  // A class field reports its function value under the field's own name.
   if (
     node.type === "function_expression" &&
-    node.parent?.type === "public_field_definition" &&
+    node.parent !== null &&
+    CLASS_FIELD_TYPES.includes(node.parent.type) &&
     node.parent.childForFieldName("value")?.id === node.id
   )
     return null;
+  if (isAnonymousFunction(node)) return getBoundFunction(node);
   if (isExemptCppDeclaration(node)) return null;
 
   const type = getDocumentableType(node);
   if (type === null) return null;
 
-  const name = extractName(node);
+  const name = extractName(node) ?? typedefName(node);
   if (name === null) return null;
 
   const lineCount = node.endPosition.row - node.startPosition.row + 1;
@@ -185,11 +192,33 @@ export function getDocumentableNode(node: Parser.SyntaxNode): DocumentableNode |
 }
 
 /**
- * Returns a documentable item for an arrow function only when it is bound to a name
- * (e.g. `const fn = () => {}`). Inline callback arrows (`items.map(item => item.id)`)
- * are not documentable and must not be counted.
+ * Names an anonymous C/C++ record after the typedef that defines it
+ * (`typedef struct { ... } Point;`). Only a plain declarator names the record:
+ * `*Handle` names a pointer to it. A record that is the type of a variable or
+ * an anonymous member has no type name and stays uncounted.
  */
-function getNamedArrowFunction(node: Parser.SyntaxNode): DocumentableNode | null {
+function typedefName(node: Parser.SyntaxNode): string | null {
+  const parent = node.parent;
+  if (parent?.type !== "type_definition" || !C_RECORD_TYPES.includes(node.type)) return null;
+  if (parent.childForFieldName("type")?.id !== node.id) return null;
+  const alias = parent
+    .childrenForFieldName("declarator")
+    .find((declarator) => declarator.type === "type_identifier");
+  return alias?.text ?? null;
+}
+
+/** True for an arrow function, or a `function` or `function*` expression without a name. */
+function isAnonymousFunction(node: Parser.SyntaxNode): boolean {
+  if (!BINDABLE_FUNCTION_TYPES.includes(node.type)) return false;
+  return node.type === "arrow_function" || node.childForFieldName("name") === null;
+}
+
+/**
+ * Returns a documentable item for an anonymous function only when it is bound to a
+ * name (`const fn = () => {}`, `const fn = function () {}`). Inline callbacks
+ * (`items.map(item => item.id)`) are not documentable and must not be counted.
+ */
+function getBoundFunction(node: Parser.SyntaxNode): DocumentableNode | null {
   const parent = node.parent;
   if (parent?.type !== "variable_declarator") return null;
 
@@ -222,7 +251,7 @@ export function extractName(node: Parser.SyntaxNode): string | null {
   // keeps the identifier scan below from naming a function after its return type
   // (`Point make()`). Python's function_definition has no declarator.
   if (C_DECLARATOR_HOLDERS.includes(node.type) && node.childForFieldName("declarator")) {
-    return declaredFunction(node)?.name.text ?? null;
+    return declaredFunction(node)?.text ?? null;
   }
 
   for (const child of node.children) {
