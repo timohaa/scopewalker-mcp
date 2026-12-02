@@ -12,6 +12,23 @@ env:
   TOKEI_VERSION: "14.0.0"
 
 jobs:
+  macos-paths:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Require a case-insensitive test volume
+        run: |
+          probe=$(mktemp -d "${TMPDIR%/}/scopewalker-case-XXXXXX")
+          trap 'rm -rf "$probe"' EXIT
+          mkdir "$probe/Project"
+          test -d "$probe/project"
+      - run: npm test -- src/utils/paths.test.ts
+
   check:
     runs-on: ubuntu-latest
 

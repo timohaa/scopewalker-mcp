@@ -1,4 +1,4 @@
-import { stat, realpath, mkdir, rm, writeFile } from "node:fs/promises";
+import { stat, realpath, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import type * as fsModule from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -86,6 +86,39 @@ describe("validatePath", () => {
   });
 });
 
+it("respects the filesystem's case handling for an allowed root", async () => {
+  const parent = await mkdtemp(join(tmpdir(), "scopewalker-case-"));
+  try {
+    const base = await realpath(parent);
+    const project = join(base, "Project");
+    const configured = join(base, "project");
+    await mkdir(project);
+    await mkdir(configured, { recursive: true });
+    const separateRoots = (await readdir(base)).includes("project");
+    const expectedRoot = separateRoots ? configured : project;
+    await writeFile(join(expectedRoot, "child.txt"), "data");
+    process.env.SCOPEWALKER_ALLOWED_ROOTS = configured;
+
+    expect(await validatePath(configured)).toMatchObject({
+      valid: true,
+      resolvedPath: expectedRoot,
+      allowedRoot: expectedRoot,
+    });
+    expect(await validatePath(join(configured, "child.txt"))).toMatchObject({
+      valid: true,
+      resolvedPath: join(expectedRoot, "child.txt"),
+    });
+    if (separateRoots) {
+      expect(await validatePath(project)).toMatchObject({
+        valid: false,
+        error: { error: { code: "PERMISSION_DENIED" } },
+      });
+    }
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});
+
 describe("validatePath - SCOPEWALKER_ALLOWED_ROOTS", () => {
   it("rejects paths outside the configured allowed roots", async () => {
     process.env.SCOPEWALKER_ALLOWED_ROOTS = resolve("./src");
@@ -105,8 +138,7 @@ describe("validatePath - SCOPEWALKER_ALLOWED_ROOTS", () => {
   });
 
   it("accepts entries literally named with a '..' prefix inside an allowed root", async () => {
-    const tempRoot = join(tmpdir(), `scopewalker-paths-dotdot-${String(Date.now())}`);
-    await mkdir(tempRoot, { recursive: true });
+    const tempRoot = await mkdtemp(join(tmpdir(), "scopewalker-paths-dotdot-"));
     try {
       const dotDotFile = join(tempRoot, "..foo");
       await writeFile(dotDotFile, "data");
@@ -120,7 +152,7 @@ describe("validatePath - SCOPEWALKER_ALLOWED_ROOTS", () => {
   });
 
   it("still rejects the parent directory of an allowed root", async () => {
-    const tempParent = join(tmpdir(), `scopewalker-paths-parent-${String(Date.now())}`);
+    const tempParent = await mkdtemp(join(tmpdir(), "scopewalker-paths-parent-"));
     const tempRoot = join(tempParent, "root");
     await mkdir(tempRoot, { recursive: true });
     try {
@@ -139,8 +171,7 @@ describe("validatePath - SCOPEWALKER_ALLOWED_ROOTS", () => {
   it("parses comma-separated roots, trimming whitespace and dropping empty entries", async () => {
     // Second root is a temp dir, not ./dist — dist is a build artifact and is
     // absent in a fresh checkout (CI runs tests before build).
-    const tempRoot = join(tmpdir(), `scopewalker-paths-multi-${String(Date.now())}`);
-    await mkdir(tempRoot, { recursive: true });
+    const tempRoot = await mkdtemp(join(tmpdir(), "scopewalker-paths-multi-"));
     try {
       process.env.SCOPEWALKER_ALLOWED_ROOTS = ` ${resolve("./src")} , ,${tempRoot} `;
 
@@ -209,4 +240,12 @@ describe("validatePath - missing allowed roots", () => {
       error: { error: { code: "PERMISSION_DENIED" } },
     });
   });
+});
+
+it("requires an explicit path for the current directory", async () => {
+  expect(await validatePath("")).toMatchObject({
+    valid: false,
+    error: { error: { code: "PATH_NOT_FOUND" } },
+  });
+  expect(await validatePath(".")).toMatchObject({ valid: true, resolvedPath: await realpath(".") });
 });

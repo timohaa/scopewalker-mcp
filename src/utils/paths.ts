@@ -7,6 +7,7 @@ import { createError } from "./errors.js";
 
 export interface PathValidationSuccess {
   valid: true;
+  allowedRoot: string;
   resolvedPath: string;
   isDirectory: boolean;
 }
@@ -28,7 +29,8 @@ function getAllowedRoots(clientRoots: string[] | undefined): string[] {
   /** Resolves symlinks for an allowed root, falling back to its absolute path. */
   const normalizeRoot = (p: string): string => {
     try {
-      return realpathSync(resolve(normalize(p)));
+      // Match the native casing returned by fs.promises.realpath for requests.
+      return realpathSync.native(resolve(normalize(p)));
     } catch {
       return resolve(normalize(p));
     }
@@ -51,13 +53,13 @@ function getAllowedRoots(clientRoots: string[] | undefined): string[] {
 }
 
 /** Returns true if the resolved path is within one of the allowed roots. */
-function isWithinAllowedRoots(resolvedPath: string, allowedRoots: string[]): boolean {
-  return allowedRoots.some((root) => {
-    const rel = relative(root, resolvedPath);
-    // rel === ".." or "..<sep>..." means the path escapes the root; a plain
-    // ".." prefix check would wrongly reject entries literally named "..foo".
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-  });
+function containingRoot(resolvedPath: string, allowedRoots: string[]): string | undefined {
+  return allowedRoots
+    .filter((root) => {
+      const rel = relative(root, resolvedPath);
+      return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    })
+    .sort((a, b) => b.length - a.length)[0];
 }
 
 /**
@@ -68,13 +70,19 @@ export async function validatePath(
   inputPath: string,
   clientRoots?: string[]
 ): Promise<PathValidationResult> {
+  if (inputPath === "")
+    return {
+      valid: false,
+      error: createError("PATH_NOT_FOUND", "Path must not be empty", { path: inputPath }),
+    };
   const allowedRoots = getAllowedRoots(clientRoots);
   const normalizedPath = resolve(normalize(inputPath));
 
   try {
     const resolvedPath = await realpath(normalizedPath);
 
-    if (!isWithinAllowedRoots(resolvedPath, allowedRoots)) {
+    const allowedRoot = containingRoot(resolvedPath, allowedRoots);
+    if (allowedRoot === undefined) {
       return {
         valid: false,
         error: createError("PERMISSION_DENIED", `Path is outside allowed roots: ${inputPath}`, {
@@ -87,6 +95,7 @@ export async function validatePath(
     const stats = await stat(resolvedPath);
     return {
       valid: true,
+      allowedRoot,
       resolvedPath,
       isDirectory: stats.isDirectory(),
     };
