@@ -1,7 +1,8 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
+import { scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { CodeSmellsResult } from "../types/index.js";
 import { registerCodeSmellsTool } from "./codeSmells.js";
@@ -10,8 +11,7 @@ const handler = getToolHandler(registerCodeSmellsTool, "get_code_smells");
 let testDir: string;
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-smells-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-smells-test-"));
 
   await writeFile(
     join(testDir, "sample.ts"),
@@ -54,12 +54,14 @@ describe("core functionality", () => {
     expect(result.is_directory).toBe(true);
     expect(result.summary.total_files_scanned).toBe(2);
     expect(result.summary.files_with_smells).toBe(1);
-    expect(result.summary.by_type.todo).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.fixme).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.hack).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.xxx).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.bug).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.deprecated).toBeGreaterThanOrEqual(1);
+    expect(result.summary.by_type).toMatchObject({
+      todo: 1,
+      fixme: 1,
+      hack: 1,
+      xxx: 1,
+      bug: 1,
+      deprecated: 1,
+    });
   });
 
   it("returns correct line numbers and text when explicitly requested", async () => {
@@ -89,8 +91,8 @@ describe("filtering", () => {
     });
     const result = parseContent(response) as CodeSmellsResult;
 
-    expect(result.summary.by_type.todo).toBeGreaterThanOrEqual(1);
-    expect(result.summary.by_type.fixme).toBeGreaterThanOrEqual(1);
+    expect(result.summary.by_type.todo).toBe(1);
+    expect(result.summary.by_type.fixme).toBe(1);
     // Other types should be 0 since only the todo and fixme types were requested
     expect(result.summary.by_type.hack).toBe(0);
     expect(result.summary.by_type.xxx).toBe(0);
@@ -107,18 +109,19 @@ describe("filtering", () => {
   });
 
   it("applies limit parameter correctly", async () => {
-    // Create multiple files with smells
-    await writeFile(join(testDir, "file1.ts"), "// TODO: task 1\n// FIXME: fix 1");
-    await writeFile(join(testDir, "file2.ts"), "// TODO: task 2");
-    await writeFile(join(testDir, "file3.ts"), "// HACK: workaround");
+    const dir = await scratchFiles({
+      "file1.ts": "// TODO: task 1\n// FIXME: fix 1",
+      "file2.ts": "// TODO: task 2",
+      "file3.ts": "// HACK: workaround",
+    });
 
-    const response = await handler({ path: testDir, limit: 1 });
+    const response = await handler({ path: dir, limit: 1 });
     const result = parseContent(response) as CodeSmellsResult;
 
     // Should only return 1 file despite multiple files having smells
     expect(result.files.length).toBe(1);
     // But summary should still reflect all scanned files
-    expect(result.summary.files_with_smells).toBeGreaterThan(1);
+    expect(result.summary.files_with_smells).toBe(3);
   });
 });
 
@@ -142,9 +145,8 @@ describe("path handling", () => {
 describe("edge cases", () => {
   it("ignores false positives in string literals and code", async () => {
     // Create a file with smell keywords in strings and code, not comments
-    await writeFile(
-      join(testDir, "false_positives.ts"),
-      `// This file tests false positive prevention
+    const dir = await scratchFiles({
+      "false_positives.ts": `// This file tests false positive prevention
 
 function parseReport(input: string) {
   // TODO: Real task in comment - this should be detected
@@ -160,10 +162,10 @@ function parseReport(input: string) {
 
   return { status: "DEPRECATED field" };
 }
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "false_positives.ts") });
+    const response = await handler({ path: join(dir, "false_positives.ts") });
     const result = parseContent(response) as CodeSmellsResult;
 
     // Should only find the TODO in the actual comment
@@ -177,16 +179,15 @@ function parseReport(input: string) {
 
   it("does not flag marker words used in ordinary prose (H4 regression)", async () => {
     // scratchpad/repro-go-java/prose.go
-    await writeFile(
-      join(testDir, "prose.go"),
-      `package main
+    const dir = await scratchFiles({
+      "prose.go": `package main
 
 // This fixes a rounding bug in the unused path.
 func x() {}
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "prose.go") });
+    const response = await handler({ path: join(dir, "prose.go") });
     const result = parseContent(response) as CodeSmellsResult;
 
     expect(result.summary.total_smells).toBe(0);
@@ -203,17 +204,16 @@ func x() {}
   it("skips unsupported file types to avoid false positives", async () => {
     // Create a .txt file - not supported by tree-sitter, should be skipped entirely
     // This prevents scanning binary files and non-code files that could produce false positives
-    await writeFile(
-      join(testDir, "notes.txt"),
-      `TODO: Add more documentation
+    const dir = await scratchFiles({
+      "notes.txt": `TODO: Add more documentation
 This is a regular line
 FIXME: Review this section
 Another normal line
 HACK: Temporary workaround
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "notes.txt") });
+    const response = await handler({ path: join(dir, "notes.txt") });
     const result = parseContent(response) as CodeSmellsResult;
 
     // Unsupported file types should be skipped - no smells detected

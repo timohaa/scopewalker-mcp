@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ const handler = getToolHandler(registerCodeSmellsTool, "get_code_smells");
 let testDir: string;
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-smells-unsafe-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-smells-unsafe-test-"));
 });
 
 afterAll(async () => {
@@ -132,4 +131,21 @@ describe("get_code_smells - unsafe_cast detection - text handling", () => {
 
     expect(result.files[0]?.smells[0]?.text).toBe("<redacted>");
   });
+});
+
+it.each(["ts", "tsx"])("reports independent unsafe casts in %s", async (ext) => {
+  const path = join(testDir, "chains." + ext);
+  await writeFile(
+    path,
+    [
+      "foo(x as unknown as A) as unknown as B;",
+      "((/* explanation */ x as any)) as B;",
+      "x as any as unknown as T;",
+      "x as Unknown as A;",
+      "x as Any as A;",
+    ].join("\n")
+  );
+  const result = parseContent(await handler({ path, types: ["unsafe_cast"] })) as CodeSmellsResult;
+  expect(result.files[0]?.smells.map((s) => s.line)).toEqual([1, 1, 2, 3]);
+  expect(result.summary.by_type.unsafe_cast).toBe(4);
 });

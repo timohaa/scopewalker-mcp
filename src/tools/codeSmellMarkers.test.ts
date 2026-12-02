@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getComments } from "../lib/treeSitter.js";
 import type { CodeSmellType } from "../types/index.js";
 import { detectSmellsInComments } from "./codeSmellMarkers.js";
 
@@ -94,4 +95,20 @@ describe("detectSmellsInComments - marker vs. prose (H4)", () => {
 
     expect(smells).toEqual([{ path: "a.ts", line: 12, type: "todo", text: "<redacted>" }]);
   });
+});
+
+it("recognizes block terminators and Rust inner doc markers at their source lines", async () => {
+  const comments = await getComments(
+    "//! todo: x\n//! please todo: x\n/* TODO */\n/* multi\n * FIXME */\n// TODO */\n",
+    "rust"
+  );
+  expect(
+    detectSmellsInComments(comments, "a.rs", ["todo", "fixme"], true, "rust").map(
+      ({ line, text }) => [line, text]
+    )
+  ).toEqual([
+    [1, "//! todo: x"],
+    [3, "/* TODO */"],
+    [5, "/* multi\n * FIXME */"],
+  ]);
 });

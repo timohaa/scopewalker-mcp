@@ -1,3 +1,4 @@
+import type { GrammarId } from "../lib/treeSitterGrammars.js";
 import type { CodeSmell, CodeSmellType } from "../types/index.js";
 
 /** Maximum length for smell text to prevent huge responses. */
@@ -47,19 +48,9 @@ export const SMELL_PATTERNS: Partial<Record<CodeSmellType, RegExp>> = {
  * possibly repeated) and surrounding whitespace, so the lowercase-marker
  * check below can look at the first real word of the comment.
  */
-function stripCommentOpener(line: string): string {
+function stripCommentOpener(line: string, grammar?: GrammarId): string {
+  if (grammar === "rust" && line.startsWith("//!")) return line.slice(3).trimStart();
   return line.replace(/^\s*(?:\/\*+|\/\/+|#+|--+)\s*/, "").trimStart();
-}
-
-/**
- * Matches the lowercase marker form, accepted only at the very start of the
- * comment and only when immediately followed by `:` (`// todo: x`). This is
- * deliberately narrower than the uppercase form: a lowercase word anywhere
- * else in the comment is ordinary prose, not a marker.
- */
-function matchesLowercaseMarker(firstLine: string, type: CodeSmellType): boolean {
-  const body = stripCommentOpener(firstLine);
-  return body.startsWith(`${type}:`);
 }
 
 /**
@@ -73,12 +64,14 @@ export function detectSmellsInComments(
   comments: { startLine: number; endLine: number; text: string }[],
   filePath: string,
   typesToDetect: CodeSmellType[],
-  includeText: boolean
+  includeText: boolean,
+  grammar?: GrammarId
 ): CodeSmell[] {
   const smells: CodeSmell[] = [];
 
   for (const comment of comments) {
-    const lines = comment.text.split("\n");
+    const body = comment.text.startsWith("/*") ? comment.text.replace(/\*\/$/, "") : comment.text;
+    const lines = body.split("\n");
     const text = includeText ? truncateText(comment.text) : "<redacted>";
 
     for (const type of typesToDetect) {
@@ -86,7 +79,9 @@ export function detectSmellsInComments(
       if (!pattern) continue;
 
       lines.forEach((line, index) => {
-        const isMarker = pattern.test(line) || (index === 0 && matchesLowercaseMarker(line, type));
+        const isMarker =
+          pattern.test(line) ||
+          (index === 0 && stripCommentOpener(line, grammar).startsWith(`${type}:`));
         if (isMarker) {
           smells.push({ path: filePath, line: comment.startLine + index, type, text });
         }

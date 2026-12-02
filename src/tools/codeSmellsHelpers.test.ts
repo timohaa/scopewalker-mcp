@@ -11,6 +11,7 @@ describe("processFileForSmells - unreadable content", () => {
     const file: SourceFile = {
       fullPath: "/virtual/broken.ts",
       relativePath: "broken.ts",
+      grammar: "typescript",
       language: "typescript",
       code: "// TODO: unreachable because extraction is mocked to fail",
     };

@@ -1,4 +1,5 @@
 import type Parser from "tree-sitter";
+import { walkSubtree } from "../lib/astWalker.js";
 import type { SourceFile } from "../lib/sourceFileWalker.js";
 import { parseCode } from "../lib/treeSitter.js";
 import { getComments } from "../lib/treeSitterComments.js";
@@ -67,19 +68,20 @@ export async function processFileForSmells(
   typesToDetect: CodeSmellType[],
   includeText: boolean
 ): Promise<FileSmells | null> {
-  const { relativePath, language, code } = file;
+  const { relativePath, language, grammar, code } = file;
 
   try {
     const smells: CodeSmell[] = [];
 
     const commentTypesToDetect = typesToDetect.filter((t) => COMMENT_SMELL_TYPES.includes(t));
     if (commentTypesToDetect.length > 0) {
-      const comments = await getComments(code, language);
+      const comments = await getComments(code, grammar);
       const commentSmells = detectSmellsInComments(
         comments,
         relativePath,
         commentTypesToDetect,
-        includeText
+        includeText,
+        grammar
       );
       smells.push(...commentSmells);
     }
@@ -88,7 +90,7 @@ export async function processFileForSmells(
     if (codeTypesToDetect.length > 0 && (language === "typescript" || language === "javascript")) {
       const codeSmells = await detectCodeBasedSmells({
         content: code,
-        language,
+        grammar,
         filePath: relativePath,
         typesToDetect: codeTypesToDetect,
         includeText,
@@ -105,7 +107,7 @@ export async function processFileForSmells(
 /** Options for detecting code-based smells. */
 interface DetectCodeSmellsOptions {
   content: string;
-  language: "typescript" | "javascript";
+  grammar: SourceFile["grammar"];
   filePath: string;
   typesToDetect: CodeSmellType[];
   includeText: boolean;
@@ -116,11 +118,11 @@ interface DetectCodeSmellsOptions {
  * Currently detects: unsafe_cast ("as unknown as" or "as any as" pattern in TypeScript)
  */
 async function detectCodeBasedSmells(options: DetectCodeSmellsOptions): Promise<CodeSmell[]> {
-  const { content, language, filePath, typesToDetect, includeText } = options;
+  const { content, grammar, filePath, typesToDetect, includeText } = options;
   const smells: CodeSmell[] = [];
 
   if (typesToDetect.includes("unsafe_cast")) {
-    const tree = await parseCode(content, language);
+    const tree = await parseCode(content, grammar);
     if (tree) {
       const unsafeCasts = findUnsafeCasts(tree.rootNode, content);
       for (const cast of unsafeCasts) {
@@ -150,51 +152,39 @@ interface UnsafeCastMatch {
 function findUnsafeCasts(node: Parser.SyntaxNode, content: string): UnsafeCastMatch[] {
   const matches: UnsafeCastMatch[] = [];
 
-  walkTreeForUnsafeCasts(node, matches, content);
+  const overlapping = new Set<number>();
+  const lines = content.split("\n");
+  walkSubtree(node, (child) => {
+    if (child.type !== "as_expression") return true;
+    const inner = assertedOperand(child);
+    if (inner?.type !== "as_expression") return true;
+    const target = inner.lastNamedChild;
+    if (target?.type !== "predefined_type" || !["any", "unknown"].includes(target.text))
+      return true;
 
+    if (!overlapping.has(child.id)) {
+      const start = child.startPosition.row;
+      matches.push({
+        line: start + 1,
+        text: lines
+          .slice(start, child.endPosition.row + 1)
+          .join("\n")
+          .trim(),
+      });
+    }
+    overlapping.add(inner.id);
+    return true;
+  });
   return matches;
 }
 
-/** Recursively walks the AST looking for unsafe cast patterns. */
-function walkTreeForUnsafeCasts(
-  node: Parser.SyntaxNode,
-  matches: UnsafeCastMatch[],
-  content: string
-): void {
-  // "as unknown as T" nests as as_expression(as_expression(expr, unknown), T);
-  // tree-sitter's TypeScript grammar exposes no field names for it, so children
-  // are read positionally: first is the expression, last is the target type.
-  if (node.type === "as_expression") {
-    const innerExpr = node.namedChildren[0];
-    if (innerExpr?.type === "as_expression") {
-      const innerType = innerExpr.namedChildren.at(-1);
-      if (innerType !== undefined && isUnknownOrAnyType(innerType)) {
-        const lineStart = node.startPosition.row;
-        const lineEnd = node.endPosition.row;
-        const lines = content.split("\n").slice(lineStart, lineEnd + 1);
-        const text = lines.join("\n").trim();
-
-        matches.push({
-          line: node.startPosition.row + 1,
-          text,
-        });
-        return;
-      }
-    }
+/** Unwraps expression parentheses, whose named children can also include comments. */
+function assertedOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
+  let operand = node.firstNamedChild ?? undefined;
+  while (operand?.type === "parenthesized_expression") {
+    operand = operand.namedChildren.find((child) => !child.isExtra);
   }
-
-  for (const child of node.children) {
-    walkTreeForUnsafeCasts(child, matches, content);
-  }
-}
-
-/** Checks if a type node represents "unknown" or "any". */
-function isUnknownOrAnyType(typeNode: Parser.SyntaxNode): boolean {
-  if (typeNode.type === "predefined_type" || typeNode.type === "type_identifier") {
-    const text = typeNode.text.toLowerCase();
-    return text === "unknown" || text === "any";
-  }
-  return false;
+  return operand;
 }
 
 /** Constructs the code smells result object. */
