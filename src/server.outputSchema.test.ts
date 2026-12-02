@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -78,6 +78,113 @@ describe("structured output", () => {
 
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toBeDefined();
+  });
+
+  it("reports functions and comment lines across TypeScript and TSX files", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "scopewalker-dialects-"));
+    try {
+      await writeFile(
+        join(dir, "cast.ts"),
+        "declare const foo: unknown;\nconst x = <number>foo;\nfunction later() {\n  // scaled result\n  return x;\n}"
+      );
+      await writeFile(
+        join(dir, "view.tsx"),
+        "export const view = <Button action={function click() {\n  // handled\n  return true;\n}} />;"
+      );
+      const result = await client.callTool({
+        name: "get_functions",
+        arguments: { path: dir, detail: "lines", sort_by: "name" },
+      });
+      expect(result.structuredContent).toHaveProperty("files", [
+        {
+          path: "cast.ts",
+          language: "typescript",
+          functions: [
+            {
+              name: "later",
+              start_line: 3,
+              end_line: 6,
+              lines: { total: 4, code: 3, comment: 1, blank: 0 },
+            },
+          ],
+        },
+        {
+          path: "view.tsx",
+          language: "typescript",
+          functions: [
+            {
+              name: "click",
+              start_line: 1,
+              end_line: 4,
+              lines: { total: 4, code: 3, comment: 1, blank: 0 },
+            },
+          ],
+        },
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("inventory through the MCP client", () => {
+  it("filters cross-file Go methods after resolving their declaring package", async () => {
+    const result = await client.callTool({
+      name: "get_code_inventory",
+      arguments: {
+        path: join(import.meta.dirname, "../tests/fixtures/inventory-ownership"),
+        grep: "RENDER",
+        extensions: [".go", ".js"],
+      },
+    });
+    const content = result.structuredContent;
+    expect(content).toMatchObject({
+      inventory: [
+        { file: "bindings.js", items: [{ name: "View", methods: [{ name: "renderField" }] }] },
+        { file: "widgets.go", items: [{ name: "Box", methods: [{ name: "Render", line: 2 }] }] },
+      ],
+      summary: {
+        total_files: 2,
+        total_classes: 2,
+        total_methods: 2,
+        total_functions: 0,
+        exported_symbols: 1,
+      },
+    });
+    const [payload] = result.content as { text: string }[];
+    expect(JSON.parse(payload?.text ?? "")).toEqual(content);
+  });
+
+  it("reports destructured bindings and counts initializer references", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "scopewalker-bindings-"));
+    try {
+      const path = join(dir, "bindings.js");
+      await writeFile(
+        path,
+        "export const config = {};\nexport const { port } = config;\nconst { env } = process;"
+      );
+      const inventory = await client.callTool({ name: "get_code_inventory", arguments: { path } });
+      expect(inventory.structuredContent).toMatchObject({
+        inventory: [
+          {
+            items: [
+              { name: "config", type: "constant", line: 1, exported: true },
+              { name: "port", type: "constant", line: 2, exported: true },
+              { name: "env", type: "constant", line: 3, exported: false },
+            ],
+          },
+        ],
+        summary: { exported_symbols: 2 },
+      });
+      const dead = await client.callTool({ name: "find_dead_code", arguments: { path } });
+      expect(dead.structuredContent).toMatchObject({
+        dead_code: [{ name: "env", line: 3 }],
+        unreferenced_exports: [{ name: "port", line: 2 }],
+        summary: { scan_complete: true, symbols_checked: 3 },
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("returns errors without structured content", async () => {

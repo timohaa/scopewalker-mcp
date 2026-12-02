@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeSymbolType, SupportedLanguage } from "../types/index.js";
-import { isTraitScope } from "./codeInventoryVisibility.js";
+import { PYTHON_DUNDER, isTraitScope } from "./codeInventoryVisibility.js";
+import { implicitlyInvoked } from "./deadCodeImplicit.js";
 export { isTraitScope };
 
 // Rust attributes that describe an item without giving anything else a way to
@@ -40,7 +41,6 @@ const ENTRY_POINT_NAMES: Partial<Record<SupportedLanguage, Set<string>>> = {
 };
 
 const GO_TEST_NAME = /^(?:Test|Benchmark|Example|Fuzz)/;
-const PYTHON_DUNDER = /^__\w+__$/;
 
 /** Checks whether a name belongs to a language's entry points or test conventions. */
 export function isExcludedName(
@@ -48,6 +48,8 @@ export function isExcludedName(
   language: SupportedLanguage,
   type: DeadCodeSymbolType
 ): boolean {
+  if ((language === "go" || language === "rust") && type === "constant" && name === "_")
+    return true;
   if (ENTRY_POINT_NAMES[language]?.has(name) === true) return true;
   if (language === "go") return GO_TEST_NAME.test(name);
   if (language === "python") {
@@ -176,7 +178,11 @@ export function isExcludedDeclaration(
   language: SupportedLanguage,
   type: DeadCodeSymbolType
 ): boolean {
-  return isExcludedName(name, language, type) || hasAnnotation(node, language);
+  return (
+    isExcludedName(name, language, type) ||
+    hasAnnotation(node, language) ||
+    implicitlyInvoked(node, name, language)
+  );
 }
 
 /**
@@ -185,5 +191,13 @@ export function isExcludedDeclaration(
  * through a name the preprocessor assembles.
  */
 export function hasTokenPasting(code: string): boolean {
-  return code.includes("##");
+  const logical = code.replace(/\\\r?\n/g, "");
+  if (!logical.includes("##")) return false;
+  // A raw string ends at its own delimiter. Replace literals with a token so
+  // adjacent punctuation cannot become a directive or paste by accident.
+  const tokens = logical.replace(
+    /R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (token) => (token.startsWith("/") ? " " : "L")
+  );
+  return /^[^\S\n]*#[^\S\n]*define\b[^\n]*##/m.test(tokens);
 }

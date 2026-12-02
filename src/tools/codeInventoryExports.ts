@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import { walkNode } from "../lib/astWalker.js";
-import type { InventoryItem, SupportedLanguage } from "../types/index.js";
+import type { SupportedLanguage } from "../types/index.js";
+import { scriptResolver } from "./codeInventoryScriptScope.js";
 
 /** Collects the local names an `export { a, b as c }` clause puts on the API surface. */
 function readExportClause(clause: Parser.SyntaxNode, names: Set<string>): void {
@@ -15,7 +16,7 @@ function readExportClause(clause: Parser.SyntaxNode, names: Set<string>): void {
 
 /** Collects the name `export default X` exports, where X refers to a declaration above. */
 function readDefaultExport(statement: Parser.SyntaxNode, names: Set<string>): void {
-  if (!statement.children.some((child) => child.type === "default")) return;
+  if (!statement.children.some((child) => child.type === "default" || child.type === "=")) return;
 
   const identifier = statement.children.find((child) => child.type === "identifier");
   if (identifier) names.add(identifier.text);
@@ -23,6 +24,7 @@ function readDefaultExport(statement: Parser.SyntaxNode, names: Set<string>): vo
 
 /** Reads an `export` statement in either of its indirect forms. */
 function readExportStatement(statement: Parser.SyntaxNode, names: Set<string>): void {
+  if (statement.childForFieldName("source")) return;
   const clause = statement.children.find((child) => child.type === "export_clause");
   if (clause) {
     readExportClause(clause, names);
@@ -35,23 +37,44 @@ function readExportStatement(statement: Parser.SyntaxNode, names: Set<string>): 
 /** Collects the names an object literal lists, as in `module.exports = { A, B }`. */
 function readExportedObject(value: Parser.SyntaxNode, names: Set<string>): void {
   for (const property of value.namedChildren) {
+    const binding = property.childForFieldName("value");
+    if (property.type === "pair" && binding?.type === "identifier") names.add(binding.text);
     if (property.type === "shorthand_property_identifier") names.add(property.text);
   }
 }
 
-/** Reads the CommonJS `module.exports = { X }` and `exports.X = X` forms. */
-function readCommonJsExport(node: Parser.SyntaxNode, names: Set<string>): void {
-  if (node.type !== "assignment_expression") return;
-
+/** Recognizes a direct assignment to the module exports object. */
+function isModuleExports(n: Parser.SyntaxNode | null): boolean {
+  return (
+    n?.type === "member_expression" &&
+    n.childForFieldName("object")?.text === "module" &&
+    n.childForFieldName("property")?.text === "exports"
+  );
+}
+/** Identifies the CommonJS receiver from its assignment target. */
+function exportReceiver(node: Parser.SyntaxNode): string | undefined {
   const target = node.childForFieldName("left");
   if (target?.type !== "member_expression") return;
-  if (target.text !== "module.exports" && !target.text.startsWith("exports.")) return;
+  const object = target.childForFieldName("object");
+  if (object?.text !== "exports" && !isModuleExports(target) && !isModuleExports(object)) return;
 
+  return object?.text === "exports" ? "exports" : "module";
+}
+/** Reads the CommonJS `module.exports = { X }` and `exports.X = X` forms. */
+function readCommonJsExport(
+  node: Parser.SyntaxNode,
+  names: Set<string>,
+  resolve: ReturnType<typeof scriptResolver>
+): void {
+  const receiver = exportReceiver(node);
+  if (receiver === undefined || resolve(node, receiver)) return;
   const value = node.childForFieldName("right");
   if (!value) return;
 
-  if (value.type === "identifier") names.add(value.text);
-  if (value.type === "object") readExportedObject(value, names);
+  const bindings = new Set<string>();
+  if (value.type === "identifier") bindings.add(value.text);
+  if (value.type === "object") readExportedObject(value, bindings);
+  for (const name of bindings) if (resolve(value, name)?.type === "program") names.add(name);
 }
 
 /**
@@ -68,20 +91,11 @@ export function collectExportedNames(
   const names = new Set<string>();
   if (language !== "typescript" && language !== "javascript") return names;
 
+  const resolve = scriptResolver(rootNode);
   walkNode(rootNode, (node) => {
-    if (node.type === "export_statement") {
+    if (node.type === "export_statement" && node.parent?.type === "program")
       readExportStatement(node, names);
-      return;
-    }
-    readCommonJsExport(node, names);
+    if (node.type === "assignment_expression") readCommonJsExport(node, names, resolve);
   });
-
   return names;
-}
-
-/** Marks items whose name appears in a separate export statement. */
-export function markExported(items: InventoryItem[], names: Set<string>): InventoryItem[] {
-  return items.map((item) =>
-    item.exported || !names.has(item.name) ? item : { ...item, exported: true }
-  );
 }

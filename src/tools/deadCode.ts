@@ -62,9 +62,9 @@ async function scanFiles(scan: SourceScan): Promise<ScanResult> {
   const occurrences = new Map<string, number>();
   let filesScanned = 0;
 
-  for await (const { fullPath, relativePath, language, code } of walkSourceFiles(scan)) {
+  for await (const { fullPath, relativePath, language, grammar, code } of walkSourceFiles(scan)) {
     try {
-      const tree = await parseCode(code, language);
+      const tree = await parseCode(code, grammar);
       if (!tree) continue;
 
       filesScanned++;
@@ -120,6 +120,7 @@ export function registerDeadCodeTool(server: McpServer, context: ToolContext): v
       const filePaths = isDirectory
         ? await findFiles({
             cwd: resolvedPath,
+            allowedRoot: pathValidation.allowedRoot,
             includeHidden: args.include_hidden,
             ignorePatterns: args.ignore_patterns,
             extensions: args.extensions,
@@ -135,9 +136,12 @@ export function registerDeadCodeTool(server: McpServer, context: ToolContext): v
       });
       const scanComplete = scan.filesSkipped === 0;
 
-      // A Rust child module in a subdirectory may use its parent's private
-      // items, so a depth-limited scan cannot prove a package-scoped symbol dead.
-      const packageScanned = isDirectory && args.max_depth === undefined;
+      // A caller can live in a sibling file excluded by a path or extension filter.
+      const packageScanned =
+        isDirectory &&
+        args.max_depth === undefined &&
+        (args.extensions?.length ?? 0) === 0 &&
+        (args.ignore_patterns?.length ?? 0) === 0;
 
       const { deadCode, unreferencedExports } = resolveFindings(
         scan.candidates,

@@ -114,7 +114,9 @@ function readVisibilityCall(
 ): { visibility: MethodVisibility; args: Parser.SyntaxNode[] } | null {
   if (language !== "ruby" || node.type !== "call") return null;
 
-  const receiver = node.children.find((child) => child.type === "identifier");
+  const target = node.childForFieldName("receiver");
+  if (target && target.type !== "self") return null;
+  const receiver = node.childForFieldName("method");
   const visibility = receiver ? RUBY_ARGUMENT_MARKERS[receiver.text] : undefined;
   if (visibility === undefined) return null;
 

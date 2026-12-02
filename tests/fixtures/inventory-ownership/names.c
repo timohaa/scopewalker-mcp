@@ -1,0 +1,1 @@
+struct export { int value; };

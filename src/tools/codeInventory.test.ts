@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Parser from "tree-sitter";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type * as TreeSitterModule from "../lib/treeSitter.js";
+import { scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { CodeInventoryResult, SupportedLanguage } from "../types/index.js";
 import { registerCodeInventoryTool } from "./codeInventory.js";
@@ -29,8 +30,7 @@ let testDir: string;
 const handler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-inv-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-test-"));
 
   // TypeScript file with class and functions
   await writeFile(
@@ -161,9 +161,8 @@ describe("codeInventory tool", () => {
 describe("codeInventory tool - filtering", () => {
   it("handles files with only type exports", async () => {
     // Create file with only type exports
-    await writeFile(
-      join(testDir, "types-only.ts"),
-      `export interface Config {
+    const dir = await scratchFiles({
+      "types-only.ts": `export interface Config {
   name: string;
 }
 
@@ -173,10 +172,10 @@ export enum Color {
   Red,
   Blue
 }
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "types-only.ts") });
+    const response = await handler({ path: join(dir, "types-only.ts") });
     const result = parseContent(response) as CodeInventoryResult;
 
     const typesFile = result.inventory.find((f) => f.file.includes("types-only.ts"));
@@ -211,17 +210,16 @@ export enum Color {
 
 describe("codeInventory tool - const/let bindings", () => {
   it("indexes exported const arrow functions with the declarator's name", async () => {
-    await writeFile(
-      join(testDir, "arrows.ts"),
-      `export const fetchData = async () => {
+    const dir = await scratchFiles({
+      "arrows.ts": `export const fetchData = async () => {
   return 1;
 };
 
 export const MAX_SIZE = 100;
-`
-    );
+`,
+    });
 
-    const response = await handler({ path: join(testDir, "arrows.ts") });
+    const response = await handler({ path: join(dir, "arrows.ts") });
     const result = parseContent(response) as CodeInventoryResult;
 
     const arrowsFile = result.inventory.find((f) => f.file.includes("arrows.ts"));
@@ -238,18 +236,17 @@ export const MAX_SIZE = 100;
 
 describe("codeInventory tool - resilience", () => {
   it("skips a file that throws during parsing and still reports the rest", async () => {
-    await writeFile(
-      join(testDir, "boom.ts"),
-      `// BOOM\nexport function shouldBeSkipped(): void {}\n`
-    );
+    const dir = await scratchFiles({
+      "boom.ts": `// BOOM\nexport function shouldBeSkipped(): void {}\n`,
+      "service.ts": "export class AuthService {}\n",
+    });
 
-    const response = await handler({ path: testDir });
+    const response = await handler({ path: dir });
     expect(response.isError).toBeFalsy();
 
     const result = parseContent(response) as CodeInventoryResult;
-    expect(result.inventory.some((file) => file.file.endsWith("boom.ts"))).toBe(false);
-
-    const serviceFile = result.inventory.find((file) => file.file.endsWith("service.ts"));
-    expect(serviceFile?.items.some((item) => item.name === "AuthService")).toBe(true);
+    expect(result.inventory.map((file) => [file.file, file.items.map((i) => i.name)])).toEqual([
+      ["service.ts", ["AuthService"]],
+    ]);
   });
 });

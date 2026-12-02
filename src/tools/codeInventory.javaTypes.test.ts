@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -15,8 +15,7 @@ let testDir: string;
 const handler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-inv-java-types-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-java-types-"));
 
   await writeFile(
     join(testDir, "Kitchen.java"),
@@ -43,6 +42,7 @@ public record Point(int x, int y) {
 }
 
 public interface Greeter {
+    class Greeting {}
     void greet();
 }
 
@@ -102,8 +102,9 @@ describe("codeInventory - Java records and other type declarations", () => {
 
     expect(itemNamed(result, "Greeter")?.type).toBe("interface");
     expect(itemNamed(result, "Color")?.type).toBe("enum");
-    expect(result.summary.total_classes).toBe(1);
+    expect(itemNamed(result, "Greeting")?.exported).toBe(true);
+    expect(result.summary.total_classes).toBe(2);
     expect(result.summary.total_methods).toBe(1);
-    expect(result.summary.exported_symbols).toBe(3);
+    expect(result.summary.exported_symbols).toBe(4);
   });
 });

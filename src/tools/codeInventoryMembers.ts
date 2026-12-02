@@ -1,7 +1,7 @@
 import type Parser from "tree-sitter";
+import { declaredFunction } from "../lib/functionNames.js";
 import type { SupportedLanguage } from "../types/index.js";
-import { extractDeclaratorName, findFunctionDeclarator } from "./codeInventoryCpp.js";
-import { rubyBodyMembers } from "./codeInventoryRuby.js";
+import { hasCallableValue } from "./codeInventoryBindings.js";
 
 const METHOD_TYPES = [
   "method_definition",
@@ -24,13 +24,10 @@ const METHOD_TYPES = [
 const DECLARATION_TYPES = ["field_declaration", "declaration"];
 
 // Values that make a TS/JS class field a method: `handleClick = (e) => {}`.
-const FUNCTION_VALUE_TYPES = ["arrow_function", "function_expression", "function"];
-
 /** Checks whether a TS/JS class field binds a function rather than a value. */
 export function isFieldMethod(node: Parser.SyntaxNode): boolean {
   return (
-    node.type === "public_field_definition" &&
-    node.children.some((child) => FUNCTION_VALUE_TYPES.includes(child.type))
+    ["public_field_definition", "field_definition"].includes(node.type) && hasCallableValue(node)
   );
 }
 
@@ -39,7 +36,7 @@ export function isMethodNode(node: Parser.SyntaxNode): boolean {
   if (METHOD_TYPES.includes(node.type)) return true;
   if (isFieldMethod(node)) return true;
 
-  return DECLARATION_TYPES.includes(node.type) && findFunctionDeclarator(node) !== null;
+  return DECLARATION_TYPES.includes(node.type) && declaredFunction(node) !== null;
 }
 
 // Ruby names operators and setters with node types of their own, and TS gives
@@ -55,19 +52,15 @@ const METHOD_NAME_TYPES = [
 
 /** Extracts the method name from a method definition node. */
 export function extractMethodName(node: Parser.SyntaxNode): string | null {
+  const named = node.childForFieldName("name") ?? node.childForFieldName("property");
+  if (named) return named.text;
+  if (node.childForFieldName("declarator")) return declaredFunction(node)?.name.text ?? null;
   for (const child of node.children) {
     if (METHOD_NAME_TYPES.includes(child.type)) {
       return child.text;
     }
-    // C/C++ nest the member name inside its declarator.
-    if (child.type === "function_declarator") {
-      return extractDeclaratorName(child);
-    }
   }
-
-  // A pointer-returning member keeps its declarator below a pointer_declarator.
-  const declarator = findFunctionDeclarator(node);
-  return declarator ? extractDeclaratorName(declarator) : null;
+  return null;
 }
 
 /** Unwraps a Python `decorated_definition` to the `def` or `class` it decorates. */
@@ -91,8 +84,14 @@ export function bodyMembers(
   body: Parser.SyntaxNode,
   language: SupportedLanguage
 ): Parser.SyntaxNode[] {
-  if (language === "ruby") return rubyBodyMembers(body);
+  if (language === "cpp") return body.namedChildren.map(unwrapTemplate);
   if (language === "python") return body.children.map(unwrapDecorated);
 
   return [...body.children];
+}
+
+/** Reads the member declaration beneath C++ template parameter lists. */
+function unwrapTemplate(node: Parser.SyntaxNode): Parser.SyntaxNode {
+  while (node.type === "template_declaration" && node.lastNamedChild) node = node.lastNamedChild;
+  return node;
 }

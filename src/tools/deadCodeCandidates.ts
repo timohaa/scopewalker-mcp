@@ -8,7 +8,8 @@ import type {
   SupportedLanguage,
 } from "../types/index.js";
 import { collectGoMethods } from "./codeInventoryGoMethods.js";
-import { extractItem, extractMethodName, isMethodNode } from "./codeInventoryHelpers.js";
+import { extractItems } from "./codeInventoryHelpers.js";
+import { getJavaAccessModifier } from "./codeInventoryVisibility.js";
 import {
   hasBaseClass,
   hasTokenPasting,
@@ -24,14 +25,6 @@ import {
   isModuleFile,
   symbolScope,
 } from "./deadCodeScope.js";
-
-// Node types that hold a class's direct member list, mirroring extractMethods.
-const CLASS_BODY_TYPES = new Set([
-  "class_body",
-  "block",
-  "body_statement",
-  "field_declaration_list",
-]);
 
 // Node types that put a declaration inside a body rather than at file level.
 // Only file-level symbols and private class members are in scope; a binding
@@ -98,6 +91,7 @@ interface FileContext {
   file: string;
   language: SupportedLanguage;
   scope: FileScope;
+  methodNodes: Map<MethodInfo, Parser.SyntaxNode>;
 }
 
 /** Builds a candidate unless the name has no token or a rule excludes the declaration. */
@@ -122,33 +116,6 @@ function makeCandidate(
   };
 }
 
-/** Records a method node under the line and name its MethodInfo carries. */
-function indexMethodNode(node: Parser.SyntaxNode, index: Map<string, Parser.SyntaxNode>): void {
-  if (!isMethodNode(node)) return;
-  const name = extractMethodName(node);
-  if (name !== null) index.set(`${String(node.startPosition.row + 1)}:${name}`, node);
-}
-
-/**
- * Indexes a class's method nodes so a MethodInfo can find its node.
- * Only direct members count, as in extractMethods; Ruby's `private def x`
- * nests the method one level down inside a call.
- */
-function indexMethodNodes(classNode: Parser.SyntaxNode): Map<string, Parser.SyntaxNode> {
-  const index = new Map<string, Parser.SyntaxNode>();
-  const body = classNode.children.find((child) => CLASS_BODY_TYPES.has(child.type));
-  if (!body) return index;
-
-  for (const member of body.children) {
-    indexMethodNode(member, index);
-    if (member.type === "call") {
-      for (const inner of member.children) indexMethodNode(inner, index);
-    }
-  }
-
-  return index;
-}
-
 /**
  * Checks whether a private method may be a hook its base class calls by name.
  *
@@ -162,7 +129,15 @@ function isBaseClassHook(
   classNode: Parser.SyntaxNode,
   language: SupportedLanguage
 ): boolean {
-  if (language === "java") return false;
+  if (language === "java") {
+    return (
+      hasBaseClass(classNode, language) &&
+      getJavaAccessModifier(node) === null &&
+      node.children
+        .find((child) => child.type === "modifiers")
+        ?.children.some((child) => child.type === "static") !== true
+    );
+  }
   if (node.children.some((child) => child.type === "override_modifier")) return true;
   if (!hasBaseClass(classNode, language)) return false;
   return !(language === "typescript" && hasPrivateModifier(node));
@@ -174,7 +149,6 @@ function collectPrivateMethods(
   methods: MethodInfo[],
   context: FileContext
 ): DeadCodeCandidate[] {
-  const index = indexMethodNodes(classNode);
   const candidates: DeadCodeCandidate[] = [];
 
   for (const method of methods) {
@@ -182,7 +156,7 @@ function collectPrivateMethods(
 
     // Without the node the annotation and hook rules cannot be applied, so the
     // method is left out rather than reported on incomplete information.
-    const node = index.get(`${String(method.line)}:${method.name}`);
+    const node = context.methodNodes.get(method);
     if (!node || isBaseClassHook(node, classNode, context.language)) continue;
 
     const candidate = makeCandidate(node, method.name, "method", method.line, context);
@@ -261,14 +235,15 @@ export function collectCandidates(
   const context: FileContext = {
     file: relativePath,
     language,
+    methodNodes: new Map(),
     scope: fileScopeOf(root, language, relativePath),
   };
 
   const candidates: DeadCodeCandidate[] = [];
 
   walkDeclarations(root, language, (node) => {
-    const item = extractItem(node, language, true);
-    if (item) collectFromNode(node, item, context, candidates);
+    for (const item of extractItems(node, language, true, context.methodNodes))
+      collectFromNode(node, item, context, candidates);
   });
 
   if (language === "go") {

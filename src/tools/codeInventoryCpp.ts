@@ -1,40 +1,6 @@
 import type Parser from "tree-sitter";
+import { declaredFunction } from "../lib/functionNames.js";
 import type { InventoryItem } from "../types/index.js";
-
-// A declarator names its function differently by context: free functions use
-// `identifier`, out-of-line definitions `qualified_identifier` (`Widget::resize`),
-// in-class members `field_identifier`, and C++ special members get a node type
-// of their own (`~Widget`, `operator==`).
-const DECLARATOR_NAME_TYPES = [
-  "identifier",
-  "qualified_identifier",
-  "field_identifier",
-  "destructor_name",
-  "operator_name",
-];
-
-// A pointer or reference return type wraps the declarator that carries the name,
-// so `struct Foo *make(void)` hides its function_declarator one level down.
-const DECLARATOR_WRAPPERS = ["pointer_declarator", "reference_declarator"];
-
-/** Finds a definition's function_declarator, unwrapping pointer and reference returns. */
-export function findFunctionDeclarator(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
-  for (const child of node.children) {
-    if (child.type === "function_declarator") return child;
-
-    if (DECLARATOR_WRAPPERS.includes(child.type)) {
-      const inner = findFunctionDeclarator(child);
-      if (inner) return inner;
-    }
-  }
-  return null;
-}
-
-/** Extracts the declared name from a C/C++ function_declarator node. */
-export function extractDeclaratorName(declarator: Parser.SyntaxNode): string | null {
-  const name = declarator.children.find((child) => DECLARATOR_NAME_TYPES.includes(child.type));
-  return name?.text ?? null;
-}
 
 // The member list each record node carries when it declares a type rather than
 // merely naming one.
@@ -60,28 +26,55 @@ export function isRecordDefinition(node: Parser.SyntaxNode): boolean {
   return node.children.some((child) => child.type === bodyType);
 }
 
-/** Reads the class a qualified name belongs to, e.g. `Widget` from `outer::Widget::size`. */
-function qualifierOf(name: string): string | null {
-  const parts = name.split("::");
-  return parts.at(-2) ?? null;
+/** Collects enclosing namespaces and record names in qualification order. */
+function enclosingScopes(node: Parser.SyntaxNode): string[] {
+  const scopes: string[] = [];
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (
+      ["namespace_definition", "class_specifier", "struct_specifier", "union_specifier"].includes(
+        parent.type
+      )
+    ) {
+      const name = parent.childForFieldName("name");
+      if (name) scopes.unshift(name.text);
+    }
+  }
+  return scopes;
 }
 
-/**
- * Drops out-of-line member definitions whose class is declared in the same file.
- *
- * `int Widget::size() const {}` defines a member the class body already lists,
- * so keeping it would count the member twice and would show a private member in
- * a view that filtered it out. A definition whose class is declared elsewhere
- * keeps its qualified name, which is the only name the file states.
- */
-export function dropOutOfLineMembers(items: InventoryItem[]): InventoryItem[] {
-  const classNames = new Set(
-    items.filter((item) => item.type === "class").map((item) => item.name)
-  );
-  if (classNames.size === 0) return items;
+/** Reads qualified owners without descending into template arguments. */
+function qualifiers(node: Parser.SyntaxNode): string[] {
+  const parts: string[] = [];
+  let part: Parser.SyntaxNode | null = node;
+  while (part?.type === "qualified_identifier") {
+    const scope = part.childForFieldName("scope");
+    if (scope)
+      parts.push(
+        scope.type === "template_type"
+          ? (scope.childForFieldName("name")?.text ?? scope.text)
+          : scope.text
+      );
+    part = part.childForFieldName("name");
+  }
+  return parts;
+}
 
+/** Removes qualified definitions when their record is present in the same file. */
+export function dropOutOfLineMembers(
+  items: InventoryItem[],
+  nodes: Map<InventoryItem, Parser.SyntaxNode>
+): InventoryItem[] {
+  const owners = new Set<string>();
+  for (const [item, node] of nodes)
+    if (item.type === "class") owners.add([...enclosingScopes(node), item.name].join("::"));
   return items.filter((item) => {
-    const qualifier = qualifierOf(item.name);
-    return qualifier === null || !classNames.has(qualifier);
+    const node = nodes.get(item);
+    if (!node || item.type !== "function") return true;
+    const name = declaredFunction(node)?.name;
+    if (name?.type !== "qualified_identifier") return true;
+    const scope = qualifiers(name);
+    const context = enclosingScopes(node);
+    while (context.length && !owners.has([...context, ...scope].join("::"))) context.pop();
+    return !owners.has([...context, ...scope].join("::"));
   });
 }

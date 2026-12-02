@@ -4,7 +4,7 @@ import { getJavaAccessModifier, isExported } from "./codeInventoryVisibility.js"
 
 const GO_EXPORTED = /^\p{Lu}/u;
 
-const HEADER_EXTENSION = /\.(?:h|hh|hpp|hxx)$/i;
+const HEADER_EXTENSION = /\.(?:h|hh|hpp|hxx|ipp|inl|tpp)$/i;
 
 /** What a file's own shape says about how far its symbols reach. */
 export interface FileScope {

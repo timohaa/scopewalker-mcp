@@ -27,13 +27,14 @@ import {
   pathSchema,
 } from "../utils/schemaLimits.js";
 import { dropOutOfLineMembers } from "./codeInventoryCpp.js";
-import { collectExportedNames, markExported } from "./codeInventoryExports.js";
+import { collectExportedNames } from "./codeInventoryExports.js";
 import {
   attachGoMethods,
   collectGoMethods,
   type PendingGoMethod,
 } from "./codeInventoryGoMethods.js";
-import { walkNode, extractItem, calculateSummary } from "./codeInventoryHelpers.js";
+import { walkNode, extractItems, calculateSummary } from "./codeInventoryHelpers.js";
+import { moduleDeclaration } from "./codeInventoryScriptScope.js";
 
 const DEFAULT_LIMIT = 20;
 
@@ -55,8 +56,23 @@ const inputSchema = {
   grep: z
     .string()
     .optional()
-    .describe("Keep files or symbols whose path or name contains this text (case-insensitive)"),
+    .describe(
+      "Keep files or symbols whose path, item name, or method name contains this text (case-insensitive)"
+    ),
 };
+
+/** Keeps complete path and item matches, projecting method-only matches onto their owners. */
+function filterInventory(files: FileInventory[], pattern: string): FileInventory[] {
+  return files.flatMap((file) => {
+    if (file.file.toLowerCase().includes(pattern)) return [file];
+    const items = file.items.flatMap((item) => {
+      if (item.name.toLowerCase().includes(pattern)) return [item];
+      const methods = item.methods?.filter((m) => m.name.toLowerCase().includes(pattern));
+      return methods && methods.length > 0 ? [{ ...item, methods }] : [];
+    });
+    return items.length ? [{ ...file, items }] : [];
+  });
+}
 
 /** Registers the get_code_inventory tool for listing classes, functions, and exports. */
 export function registerCodeInventoryTool(server: McpServer, context: ToolContext): void {
@@ -81,6 +97,7 @@ export function registerCodeInventoryTool(server: McpServer, context: ToolContex
       if (isDirectory) {
         filePaths = await findFiles({
           cwd: resolvedPath,
+          allowedRoot: pathValidation.allowedRoot,
           includeHidden: args.include_hidden,
           ignorePatterns: args.ignore_patterns,
           extensions: args.extensions,
@@ -96,18 +113,7 @@ export function registerCodeInventoryTool(server: McpServer, context: ToolContex
       );
 
       if (args.grep !== undefined && args.grep !== "") {
-        const pattern = args.grep.toLowerCase();
-        inventory = inventory
-          .map((file) => {
-            if (file.file.toLowerCase().includes(pattern)) {
-              return file;
-            }
-            return {
-              ...file,
-              items: file.items.filter((item) => item.name.toLowerCase().includes(pattern)),
-            };
-          })
-          .filter((file) => file.file.toLowerCase().includes(pattern) || file.items.length > 0);
+        inventory = filterInventory(inventory, args.grep.toLowerCase());
       }
 
       const limit = args.limit ?? DEFAULT_LIMIT;
@@ -138,16 +144,21 @@ async function analyzeInventory(
 ): Promise<FileInventory[]> {
   const results: FileInventory[] = [];
   // Go receivers can only be matched once every file in the package has been read.
+  const packages = new Map<string, string>();
   const pendingGoMethods: PendingGoMethod[] = [];
 
-  for await (const { relativePath, language, code } of walkSourceFiles(scan)) {
+  for await (const { relativePath, language, grammar, code } of walkSourceFiles(scan)) {
     try {
-      const tree = await parseCode(code, language);
+      const tree = await parseCode(code, grammar);
       if (!tree) continue;
 
       const items = extractInventoryItems(tree.rootNode, language, includePrivate);
 
       if (language === "go") {
+        const pkg = tree.rootNode.namedChildren.find(
+          (n) => n.type === "package_clause"
+        )?.firstNamedChild;
+        if (pkg) packages.set(relativePath, pkg.text);
         pendingGoMethods.push(...collectGoMethods(tree.rootNode, relativePath, includePrivate));
       }
 
@@ -163,7 +174,7 @@ async function analyzeInventory(
     }
   }
 
-  attachGoMethods(pendingGoMethods, results);
+  attachGoMethods(pendingGoMethods, results, packages);
 
   return results;
 }
@@ -171,31 +182,21 @@ async function analyzeInventory(
 /** Walks AST and extracts inventory items from each node. */
 function extractInventoryItems(
   rootNode: Parameters<typeof walkNode>[0],
-  language: Parameters<typeof extractItem>[1],
+  language: Parameters<typeof extractItems>[1],
   includePrivate: boolean
 ): InventoryItem[] {
   const items: InventoryItem[] = [];
 
+  const exported = collectExportedNames(rootNode, language);
+  const nodes = new Map<InventoryItem, typeof rootNode>();
   walkNode(rootNode, (node) => {
-    const item = extractItem(node, language, includePrivate);
-    if (item) {
+    for (const item of extractItems(node, language, includePrivate)) {
+      if (exported.has(item.name) && moduleDeclaration(node)) item.exported = true;
       items.push(item);
+      if (language === "cpp") nodes.set(item, node);
     }
   });
 
-  return finalizeItems(items, rootNode, language);
-}
-
-/** Applies the passes that can only run once every item of a file is known. */
-function finalizeItems(
-  items: InventoryItem[],
-  rootNode: Parameters<typeof walkNode>[0],
-  language: Parameters<typeof extractItem>[1]
-): InventoryItem[] {
-  if (language === "c" || language === "cpp") {
-    return dropOutOfLineMembers(items);
-  }
-
-  const exported = collectExportedNames(rootNode, language);
-  return exported.size === 0 ? items : markExported(items, exported);
+  if (language === "cpp") return dropOutOfLineMembers(items, nodes);
+  return items;
 }

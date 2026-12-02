@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import { walkNode } from "../lib/astWalker.js";
 export { walkNode };
+import { declaredFunction } from "../lib/functionNames.js";
 import type {
   CodeInventoryResult,
   FileInventory,
@@ -9,25 +10,51 @@ import type {
   MethodVisibility,
   SupportedLanguage,
 } from "../types/index.js";
-import { extractDeclaratorName, findFunctionDeclarator } from "./codeInventoryCpp.js";
+import { bindingItems } from "./codeInventoryBindings.js";
 import { getItemType } from "./codeInventoryItemTypes.js";
 export { getItemType };
 import { bodyMembers, extractMethodName, isMethodNode } from "./codeInventoryMembers.js";
 export { extractMethodName, isMethodNode };
-import {
-  defaultSectionVisibility,
-  readInlineVisibilityCall,
-  readRetroactiveMarks,
-  readSectionMarker,
-} from "./codeInventoryMemberVisibility.js";
+import { defaultSectionVisibility, readSectionMarker } from "./codeInventoryMemberVisibility.js";
+import { rubyMembers, rubyFunction } from "./codeInventoryRuby.js";
 import { getJavaAccessModifier, isExported, isPrivateSymbol } from "./codeInventoryVisibility.js";
 export { isExported, isPrivateSymbol };
 
 /** Extracts an inventory item from an AST node if it represents a class, function, etc. */
-export function extractItem(
+export function extractItems(
   node: Parser.SyntaxNode,
   language: SupportedLanguage,
-  includePrivate: boolean
+  includePrivate: boolean,
+  methodNodes?: Map<MethodInfo, Parser.SyntaxNode>
+): InventoryItem[] {
+  if (language === "ruby" && ["method", "singleton_method"].includes(node.type)) {
+    return rubyFunctionItems(node, includePrivate);
+  }
+  const bindings = bindingItems(node, language, includePrivate);
+  if (bindings) return bindings;
+  if (
+    language === "go" &&
+    ["type_alias", "type_spec"].includes(node.type) &&
+    node.parent?.parent?.type !== "source_file"
+  )
+    return [];
+  const item = extractItem(node, language, includePrivate, methodNodes);
+  return item ? [item] : [];
+}
+
+/** Exposes a file-level Ruby method as an inventory function. */
+function rubyFunctionItems(node: Parser.SyntaxNode, includePrivate: boolean): InventoryItem[] {
+  const method = rubyFunction(node);
+  if (!method || (!includePrivate && method.visibility === "private")) return [];
+  return [{ name: method.name, type: "function", line: method.line, exported: false }];
+}
+
+/** Reads a single named declaration and its class members. */
+function extractItem(
+  node: Parser.SyntaxNode,
+  language: SupportedLanguage,
+  includePrivate: boolean,
+  methodNodes?: Map<MethodInfo, Parser.SyntaxNode>
 ): InventoryItem | null {
   const type = getItemType(node);
   if (type === null) return null;
@@ -50,7 +77,7 @@ export function extractItem(
 
   // A Rust trait is the one interface whose members the grammar nests in a body.
   if (type === "class" || type === "interface") {
-    const methods = extractMethods(node, language, includePrivate);
+    const methods = extractMethods(node, language, includePrivate, methodNodes);
     if (methods.length > 0) {
       item.methods = methods;
     }
@@ -79,8 +106,8 @@ function isIdentifierNode(node: Parser.SyntaxNode): boolean {
 
 /** Extracts the identifier name from a variable_declarator node. */
 function extractIdentifierFromDeclarator(declarator: Parser.SyntaxNode): string | null {
-  const identifier = declarator.children.find((child) => child.type === "identifier");
-  return identifier?.text ?? null;
+  const identifier = declarator.childForFieldName("name");
+  return identifier?.type === "identifier" ? identifier.text : null;
 }
 
 /** Extracts the name identifier from a declaration node. */
@@ -94,9 +121,9 @@ export function extractName(node: Parser.SyntaxNode): string | null {
 
   // Checked ahead of the identifier scan because a class-typed return value
   // (`Point make()`) puts a type_identifier before the declarator.
-  const declarator = findFunctionDeclarator(node);
+  const declarator = declaredFunction(node);
   if (declarator) {
-    return extractDeclaratorName(declarator);
+    return declarator.name.text;
   }
 
   for (const child of node.children) {
@@ -123,7 +150,7 @@ const CLASS_BODY_TYPES = [
 
 /** Adds a named method to the inventory with its effective visibility. */
 function recordMethod(
-  methods: MethodInfo[],
+  methods: { method: MethodInfo; node: Parser.SyntaxNode }[],
   node: Parser.SyntaxNode,
   language: SupportedLanguage,
   visibility: MethodVisibility
@@ -132,11 +159,14 @@ function recordMethod(
   if (name === null) return;
 
   methods.push({
-    name,
-    line: node.startPosition.row + 1,
-    // A naming convention still applies on top of the declared visibility: an
-    // underscore-prefixed Ruby or Python method is private wherever it sits.
-    visibility: isPrivateSymbol(name, node, language) ? "private" : visibility,
+    node,
+    method: {
+      name,
+      line: node.startPosition.row + 1,
+      // A naming convention still applies on top of the declared visibility: an
+      // underscore-prefixed Ruby or Python method is private wherever it sits.
+      visibility: isPrivateSymbol(name, node, language) ? "private" : visibility,
+    },
   });
 }
 
@@ -147,13 +177,16 @@ function recordMethod(
 export function extractMethods(
   classNode: Parser.SyntaxNode,
   language: SupportedLanguage,
-  includePrivate: boolean
+  includePrivate: boolean,
+  methodNodes?: Map<MethodInfo, Parser.SyntaxNode>
 ): MethodInfo[] {
   const body = classNode.children.find((child) => CLASS_BODY_TYPES.includes(child.type));
   if (!body) return [];
 
-  const methods: MethodInfo[] = [];
-  const retroactive = new Map<string, MethodVisibility>();
+  const methods: { method: MethodInfo; node: Parser.SyntaxNode }[] = [];
+  if (language === "ruby") {
+    return resolveMembers(rubyMembers(body), includePrivate, methodNodes);
+  }
   let section = defaultSectionVisibility(classNode, language);
 
   for (const node of bodyMembers(body, language)) {
@@ -163,33 +196,26 @@ export function extractMethods(
       continue;
     }
 
-    const marks = readRetroactiveMarks(node, language);
-    if (marks) {
-      for (const name of marks.names) retroactive.set(name, marks.visibility);
-      continue;
-    }
-
-    const inlined = readInlineVisibilityCall(node, language);
-    if (inlined.length > 0) {
-      for (const { methodNode, visibility } of inlined) {
-        recordMethod(methods, methodNode, language, visibility);
-      }
-      continue;
-    }
-
     if (isMethodNode(node)) {
       recordMethod(methods, node, language, memberVisibility(node, language, section));
     }
   }
 
-  // `private :a` trails the definition it names, so filtering can only happen
-  // once the whole body has been read.
-  const resolved = methods.map((method) => ({
-    ...method,
-    visibility: retroactive.get(method.name) ?? method.visibility,
-  }));
+  return resolveMembers(methods, includePrivate, methodNodes);
+}
 
-  return includePrivate ? resolved : resolved.filter((m) => m.visibility !== "private");
+/** Preserves declaration identity for consumers that inspect method syntax. */
+function resolveMembers(
+  entries: { method: MethodInfo; node: Parser.SyntaxNode }[],
+  includePrivate: boolean,
+  nodes?: Map<MethodInfo, Parser.SyntaxNode>
+): MethodInfo[] {
+  return entries
+    .filter(({ method }) => includePrivate || method.visibility !== "private")
+    .map(({ method, node }) => {
+      nodes?.set(method, node);
+      return method;
+    });
 }
 
 /** A per-declaration access modifier overrides the section it sits in; otherwise the section stands. */

@@ -32,24 +32,27 @@ function isRustTraitMember(node: Parser.SyntaxNode): boolean {
   return isTraitScope(list.parent);
 }
 
-/**
- * Reads a Java access modifier off a declaration's optional `modifiers` child.
- *
- * Returns null when the declaration carries no access modifier at all, which is
- * Java's package-private default rather than an absence of information.
- */
+/** Returns explicit Java access or the implicit public access of interface members. */
 export function getJavaAccessModifier(
   node: Parser.SyntaxNode
 ): "public" | "private" | "protected" | null {
   const modifiers = node.children.find((child) => child.type === "modifiers");
-  if (!modifiers) return null;
 
-  for (const child of modifiers.children) {
+  for (const child of modifiers?.children ?? []) {
     if (child.type === "public" || child.type === "private" || child.type === "protected") {
       return child.type;
     }
   }
-  return null;
+  return node.parent?.type === "interface_body" ? "public" : null;
+}
+
+export const PYTHON_DUNDER = /^__\w+__$/;
+
+/** Applies the leading-underscore convention, including Python protocol names. */
+function privateName(name: string, node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
+  if (language === "python" && node.type === "function_definition" && PYTHON_DUNDER.test(name))
+    return false;
+  return name.startsWith("_");
 }
 
 /** Determines if a symbol is private based on naming conventions or access modifiers. */
@@ -58,7 +61,7 @@ export function isPrivateSymbol(
   node: Parser.SyntaxNode,
   language: SupportedLanguage
 ): boolean {
-  if (name.startsWith("_")) return true;
+  if (privateName(name, node, language)) return true;
 
   // Unexported is the only private Go has, so capitalization settles both this
   // and isExported — there is no third state to distinguish.
@@ -88,7 +91,7 @@ export function isExported(
   node: Parser.SyntaxNode,
   language: SupportedLanguage
 ): boolean {
-  const parent = node.parent;
+  const parent = node.type === "variable_declarator" ? node.parent?.parent : node.parent;
   if (!parent) return false;
 
   if (language === "go") return GO_EXPORTED.test(name);
@@ -107,8 +110,6 @@ export function isExported(
   ) {
     return true;
   }
-
-  if (node.children.some((child) => child.text === "export")) return true;
 
   if (language === "python") return isPythonModuleLevel(parent);
 

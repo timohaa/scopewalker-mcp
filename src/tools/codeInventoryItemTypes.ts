@@ -1,24 +1,6 @@
 import type Parser from "tree-sitter";
 import type { InventoryItem } from "../types/index.js";
 import { isRecordDefinition } from "./codeInventoryCpp.js";
-import { isRubyClassMember, isRubyModuleMember } from "./codeInventoryRuby.js";
-
-// Node types that can appear as the value of a const/let declarator and make it a function.
-const FUNCTION_VALUE_TYPES = [
-  "arrow_function",
-  "function_expression",
-  "function",
-  "generator_function",
-];
-
-/** Checks whether a const/let declaration binds a function value (arrow or function expression). */
-function hasFunctionInitializer(node: Parser.SyntaxNode): boolean {
-  return node.children.some(
-    (child) =>
-      child.type === "variable_declarator" &&
-      child.children.some((value) => FUNCTION_VALUE_TYPES.includes(value.type))
-  );
-}
 
 /**
  * Classifies a Go type spec or alias by the shape it names.
@@ -40,6 +22,7 @@ const NODE_TYPE_MAP: Partial<Record<string, InventoryItem["type"]>> = {
   union_specifier: "class",
   struct_item: "class",
   record_declaration: "class",
+  generator_function_declaration: "function",
   function_declaration: "function",
   function_definition: "function",
   function_item: "function",
@@ -68,7 +51,8 @@ function isClassMember(node: Parser.SyntaxNode): boolean {
   if (node.type !== "function_definition") return false;
 
   // A decorator wraps the def, so a decorated method sits one level further out.
-  const parent = node.parent?.type === "decorated_definition" ? node.parent.parent : node.parent;
+  let parent = node.parent?.type === "decorated_definition" ? node.parent.parent : node.parent;
+  while (parent?.type === "template_declaration") parent = parent.parent;
   if (parent?.type === "field_declaration_list") return true;
 
   return parent?.type === "block" && parent.parent?.type === "class_definition";
@@ -91,25 +75,9 @@ function isTraitMember(node: Parser.SyntaxNode): boolean {
  * enclosing scope (Ruby module-level defs vs. class members).
  */
 function classifySpecialNodeType(node: Parser.SyntaxNode): InventoryItem["type"] | null {
-  // TS/JS const/let: function-valued bindings are functions, plain values are
-  // constants (consistent with how variable_declaration is treated).
-  if (node.type === "lexical_declaration") {
-    return hasFunctionInitializer(node) ? "function" : "constant";
-  }
-
   // Like const_spec, each Go type spec yields its own item, including grouped declarations.
   if (node.type === "type_spec" || node.type === "type_alias") {
     return getGoTypeSpecKind(node);
-  }
-
-  // Ruby has no distinct top-level function node type: "method"/"singleton_method"
-  // covers both module-level defs and class members, distinguished only by scope.
-  if (
-    (node.type === "method" || node.type === "singleton_method") &&
-    (node.parent?.type !== "body_statement" || isRubyModuleMember(node)) &&
-    !isRubyClassMember(node)
-  ) {
-    return "function";
   }
 
   return null;

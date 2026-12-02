@@ -1,59 +1,111 @@
 import type Parser from "tree-sitter";
+import { MAX_WALK_DEPTH } from "../lib/astWalker.js";
+import type { MethodInfo, MethodVisibility } from "../types/index.js";
+import {
+  readInlineVisibilityCall,
+  readRetroactiveMarks,
+  readSectionMarker,
+} from "./codeInventoryMemberVisibility.js";
 
-// Ruby conditionals are expressions, so a `def` inside one still defines a
-// method on the enclosing class. These node types only wrap the definition.
-const CONDITIONAL_WRAPPERS = ["if", "unless", "elsif", "else", "then", "begin", "ensure", "rescue"];
-
-/** Checks whether a node stands between a class body and a `def` nested in a conditional. */
-function isWrapper(node: Parser.SyntaxNode): boolean {
-  if (CONDITIONAL_WRAPPERS.includes(node.type)) return true;
-
-  // `begin ... end` holds its statements in a body_statement of its own.
-  const parent = node.parent;
-  return (
-    node.type === "body_statement" && parent !== null && CONDITIONAL_WRAPPERS.includes(parent.type)
-  );
+type Node = Parser.SyntaxNode;
+interface Entry {
+  node: Node;
+  method: MethodInfo;
+  receiver: string;
 }
 
-/** Lists a Ruby body's members, seeing through conditionals wrapped around a `def`. */
-export function rubyBodyMembers(body: Parser.SyntaxNode): Parser.SyntaxNode[] {
-  const members: Parser.SyntaxNode[] = [];
+/** Records the name, receiver and visibility of one Ruby definition. */
+function entry(node: Node, visibility: MethodVisibility): Entry[] {
+  const name = node.childForFieldName("name")?.text;
+  if (name === undefined) return [];
+  return [
+    {
+      node,
+      receiver: node.childForFieldName("object")?.text ?? "",
+      method: {
+        name,
+        line: node.startPosition.row + 1,
+        visibility: name.startsWith("_") ? "private" : visibility,
+      },
+    },
+  ];
+}
 
-  for (const child of body.children) {
-    if (isWrapper(child)) {
-      members.push(...rubyBodyMembers(child));
-    } else {
-      members.push(child);
+/** Selects statement bodies while excluding the conditional expression. */
+function branchBodies(node: Node): Node[] {
+  if (["begin", "ensure", "rescue", "body_statement"].includes(node.type)) return [node];
+  const bodies: Node[] = [];
+  let clause: Node | null = node;
+  while (clause && ["if", "unless", "elsif"].includes(clause.type)) {
+    const body = clause.childForFieldName("consequence");
+    if (body) bodies.push(body);
+    clause = clause.childForFieldName("alternative");
+  }
+  if (clause?.type === "else") bodies.push(clause);
+  return bodies;
+}
+
+/** Applies a trailing visibility call to a preceding definition on its receiver. */
+function applyMarks(node: Node, entries: Entry[]): void {
+  const marks = readRetroactiveMarks(node, "ruby");
+  if (marks) {
+    const receiver =
+      node.childForFieldName("method")?.text.endsWith("_class_method") === true ? "self" : "";
+    for (const name of marks.names) {
+      const target = entries.findLast((e) => e.receiver === receiver && e.method.name === name);
+      if (target && !name.startsWith("_")) target.method.visibility = marks.visibility;
     }
   }
-
-  return members;
 }
 
-/**
- * Checks whether a Ruby `def` is a member of a class body.
- *
- * The def may sit inside an `if` or a `begin` and still be a member, so the
- * walk climbs past those wrappers before reading the owner.
- */
-export function isRubyClassMember(node: Parser.SyntaxNode): boolean {
-  let current = node.parent;
-  while (current !== null && isWrapper(current)) {
-    current = current.parent;
+/** Reads declarations in order, confining branch-specific visibility to its body. */
+export function rubyMembers(body: Node, initial: MethodVisibility = "public", depth = 0): Entry[] {
+  if (depth > MAX_WALK_DEPTH) return [];
+  const entries: Entry[] = [];
+  let section = initial;
+  for (const node of body.namedChildren) {
+    const marker = readSectionMarker(node, "ruby");
+    if (marker) {
+      section = marker;
+      continue;
+    }
+    if (node.type === "method" || node.type === "singleton_method") {
+      entries.push(...entry(node, node.type === "method" ? section : "public"));
+      continue;
+    }
+    for (const inline of readInlineVisibilityCall(node, "ruby"))
+      entries.push(...entry(inline.methodNode, inline.visibility));
+    applyMarks(node, entries);
+    for (const branch of branchBodies(node))
+      entries.push(...rubyMembers(branch, section, depth + 1));
   }
-
-  if (current?.type !== "body_statement") return false;
-
-  const owner = current.parent?.type;
-  return owner === "class" || owner === "singleton_class";
+  return entries;
 }
 
-/** Checks whether a Ruby `def` belongs to a module body, through conditional wrappers. */
-export function isRubyModuleMember(node: Parser.SyntaxNode): boolean {
-  let current = node.parent;
-  while (current !== null && isWrapper(current)) {
-    current = current.parent;
+const ownerMethods = new WeakMap<Node, Map<number, MethodInfo>>();
+/** Resolves a standalone Ruby definition through its module or program body. */
+export function rubyFunction(node: Node): MethodInfo | undefined {
+  let owner = node.parent;
+  while (
+    owner &&
+    ![
+      "class",
+      "singleton_class",
+      "method",
+      "singleton_method",
+      "program",
+      "module",
+      "block",
+      "do_block",
+    ].includes(owner.type)
+  )
+    owner = owner.parent;
+  if (!owner || !["program", "module"].includes(owner.type)) return undefined;
+  let methods = ownerMethods.get(owner);
+  if (!methods) {
+    const body = owner.type === "program" ? owner : owner.childForFieldName("body");
+    methods = new Map((body ? rubyMembers(body) : []).map((e) => [e.node.id, e.method]));
+    ownerMethods.set(owner, methods);
   }
-
-  return current?.type === "body_statement" && current.parent?.type === "module";
+  return methods.get(node.id);
 }

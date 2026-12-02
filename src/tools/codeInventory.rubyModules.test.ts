@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { mkdir, rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
@@ -11,13 +11,9 @@ const handler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 const deadCodeHandler = getToolHandler(registerDeadCodeTool, "find_dead_code");
 
 beforeAll(async () => {
-  const tempPath = join(
-    process.cwd(),
-    "node_modules/.cache",
-    `scopewalker-inv-ruby-modules-${String(Date.now())}`
-  );
-  await mkdir(tempPath, { recursive: true });
-  testDir = await realpath(tempPath);
+  const cache = join(process.cwd(), "node_modules/.cache");
+  await mkdir(cache, { recursive: true });
+  testDir = await realpath(await mkdtemp(join(cache, "scopewalker-inv-ruby-modules-")));
   await writeFile(join(testDir, "direct.rb"), "module Helpers; def helper; end; end\n");
   await writeFile(
     join(testDir, "scopes.rb"),

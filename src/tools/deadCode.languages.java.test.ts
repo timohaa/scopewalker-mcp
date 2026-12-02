@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -19,14 +19,15 @@ describe("find_dead_code - Java", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-java-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-java-"));
 
     await writeFile(
       join(dir, "Acct.java"),
       `class PackagePrivateClass {}
 
+interface Api { class InterfaceMember {} }
 public class Holder {
+  class ClassMember {}
   private void secretUnused() {}
 
   @Test
@@ -60,7 +61,10 @@ public class Holder {
   it("marks a package-private top-level class as dead_code when scanning its directory", async () => {
     const response = await handler({ path: dir, limit: 100 });
     const result = parseContent(response) as DeadCodeResult;
-    expect(result.dead_code.some((item) => item.name === "PackagePrivateClass")).toBe(true);
+    expect(result.dead_code.map((item) => item.name)).toEqual(
+      expect.arrayContaining(["PackagePrivateClass", "ClassMember"])
+    );
+    expect(result.unreferenced_exports.map((item) => item.name)).toContain("InterfaceMember");
   });
 
   it("excludes an annotated method regardless of use", async () => {

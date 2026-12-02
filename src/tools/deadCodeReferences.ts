@@ -1,5 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeCandidate, DeadCodeItem, SupportedLanguage } from "../types/index.js";
+import { readRetroactiveMarks } from "./codeInventoryMemberVisibility.js";
+import { cppLifecycleName } from "./deadCodeImplicit.js";
 
 // Matches an identifier in any grammar: Unicode letters plus the `_`/`$` that
 // JS, PHP-style and Go generated names use. Applied to raw leaf text, so it also
@@ -36,6 +38,44 @@ function isComment(node: Parser.SyntaxNode): boolean {
   return node.type.includes("comment");
 }
 
+/** Recognizes visibility metadata in a Ruby class or module declaration body. */
+function hasVisibilityMarks(node: Parser.SyntaxNode): boolean {
+  if (node.type !== "argument_list") return false;
+  const call = node.parent;
+  if (!call || !readRetroactiveMarks(call, "ruby")) return false;
+  let owner = call.parent;
+  const wrappers = [
+    "body_statement",
+    "begin",
+    "then",
+    "if",
+    "else",
+    "unless",
+    "elsif",
+    "ensure",
+    "rescue",
+  ];
+  while (owner && wrappers.includes(owner.type)) owner = owner.parent;
+  return owner !== null && ["class", "singleton_class", "module", "program"].includes(owner.type);
+}
+
+/** Omits names repeated by declarations while visiting their executable children. */
+function referenceChildren(
+  node: Parser.SyntaxNode,
+  language: SupportedLanguage
+): Parser.SyntaxNode[] {
+  if (language === "ruby" && hasVisibilityMarks(node)) {
+    return node.children.filter((child) => child.type !== "simple_symbol");
+  }
+  const name =
+    language === "cpp"
+      ? cppLifecycleName(node)
+      : language === "java" && node.type === "constructor_declaration"
+        ? node.childForFieldName("name")
+        : null;
+  return name ? node.children.filter((child) => child.id !== name.id) : node.children;
+}
+
 /**
  * Tallies every identifier-shaped token in a file's leaves.
  *
@@ -67,9 +107,7 @@ export function countOccurrences(
       continue;
     }
 
-    for (const child of node.children) {
-      stack.push(child);
-    }
+    for (const child of referenceChildren(node, language)) stack.push(child);
   }
 }
 
