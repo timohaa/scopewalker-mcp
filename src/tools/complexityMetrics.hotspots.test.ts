@@ -42,7 +42,8 @@ describe("hotspots across grammars", () => {
     const result = parseContent(response) as ComplexityMetricsResult;
 
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(4);
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThan(0);
+    // if 1 + for 2 + while 3 + match 4
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(10);
 
     const hotspots = result.files[0]?.hotspots ?? [];
     expect(hotspots.find((h) => h.issue === "parameters")?.function).toBe("deep");
@@ -75,11 +76,14 @@ end
 
     // if > while > case > begin > unless
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(5);
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThan(0);
+    // if 1 + while 2 + case 3 + rescue 4 + unless 4: begin deepens the reported
+    // depth but, like a try block, adds no cognitive nesting.
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(14);
 
-    const hotspots = result.files[0]?.hotspots ?? [];
-    expect(hotspots.find((h) => h.issue === "parameters")?.function).toBe("deep");
-    expect(hotspots.some((h) => h.issue === "nesting_depth")).toBe(true);
+    expect(result.files[0]?.hotspots.map((h) => [h.function, h.issue, h.value])).toEqual([
+      ["deep", "nesting_depth", 5],
+      ["deep", "parameters", 6],
+    ]);
   });
 
   // Go names methods with a field_identifier, which the identifier scan rejected.

@@ -1,69 +1,19 @@
 import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
-import { analyze } from "../lib/tokei.js";
-import type * as tokeiModule from "../lib/tokei.js";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { scratchDir, scratchFiles } from "../testUtils/scratchDir.js";
+import { writeThresholdFixtures } from "../testUtils/thresholdFixtures.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { CheckThresholdsResult } from "../types/index.js";
 import { registerCheckThresholdsTool } from "./checkThresholds.js";
 
-vi.mock("../lib/tokei.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof tokeiModule>();
-  return { ...actual, analyze: vi.fn(actual.analyze) };
-});
-
 let testDir: string;
 const handler = getToolHandler(registerCheckThresholdsTool, "check_thresholds");
-const analyzeMock = vi.mocked(analyze);
 
 beforeAll(async () => {
-  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-thresh-test-"));
-  testDir = await realpath(tempPath);
-
-  await writeFile(
-    join(testDir, "small.ts"),
-    `export const x = 1;
-export const y = 2;
-`
-  );
-
-  // 325-line file holding one 325-line function
-  const longFunctionLines = Array.from(
-    { length: 322 },
-    (_, i) => `  const line${String(i)} = ${String(i)};`
-  );
-  await writeFile(
-    join(testDir, "bigFunc.ts"),
-    `export function oversizedFunction() {
-${longFunctionLines.join("\n")}
-  return line0;
-}
-`
-  );
-
-  // 315-line file holding one 315-line function
-  const anotherLongFunc = Array.from(
-    { length: 312 },
-    (_, i) => `  const val${String(i)} = ${String(i)};`
-  );
-  await writeFile(
-    join(testDir, "anotherBig.ts"),
-    `export function anotherOversizedFunction() {
-${anotherLongFunc.join("\n")}
-  return val0;
-}
-`
-  );
-
-  // Unsupported language file
-  await writeFile(
-    join(testDir, "data.txt"),
-    `This is a plain text file.
-It has multiple lines.
-But no functions to parse.
-`
-  );
+  testDir = await realpath(await mkdtemp(join(tmpdir(), "scopewalker-thresh-test-")));
+  await writeThresholdFixtures(testDir);
 });
 
 afterEach(() => {
@@ -74,43 +24,23 @@ afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
 });
 
-beforeEach(() => {
-  analyzeMock.mockClear();
-});
-
 describe("violation detection", () => {
   it("flags oversized files and functions", async () => {
     const response = await handler({ path: testDir });
     const result = parseContent(response) as CheckThresholdsResult;
 
     // Both bigFunc.ts (325 lines) and anotherBig.ts (315 lines) exceed 300 line threshold
-    expect(result.violations.oversized_files).toHaveLength(2);
-    expect(result.violations.oversized_files).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: "bigFunc.ts",
-          lines: 325,
-          exceeds_by: 25,
-        }),
-        expect.objectContaining({
-          path: "anotherBig.ts",
-          lines: 315,
-          exceeds_by: 15,
-        }),
-      ])
-    );
-    // Both files have oversized functions (>100 lines)
-    expect(result.violations.oversized_functions.length).toBeGreaterThanOrEqual(2);
-    expect(
-      result.violations.oversized_functions.some((f) => f.function_name === "oversizedFunction")
-    ).toBe(true);
-    expect(
-      result.violations.oversized_functions.some(
-        (f) => f.function_name === "anotherOversizedFunction"
-      )
-    ).toBe(true);
+    expect(result.violations.oversized_files).toEqual([
+      { path: "bigFunc.ts", lines: 325, exceeds_by: 25 },
+      { path: "anotherBig.ts", lines: 315, exceeds_by: 15 },
+    ]);
+    // Each file holds one function over the 100-line default
+    expect(result.violations.oversized_functions.map((f) => f.function_name)).toEqual([
+      "oversizedFunction",
+      "anotherOversizedFunction",
+    ]);
     expect(result.summary.file_violations).toBe(2);
-    expect(result.summary.function_violations).toBeGreaterThanOrEqual(2);
+    expect(result.summary.function_violations).toBe(2);
   });
 
   it("returns errors from the line counter", async () => {
@@ -123,12 +53,21 @@ describe("violation detection", () => {
     expect(errorPayload.error.code).toBe("TOOL_NOT_AVAILABLE");
   });
 
-  it("forwards include_hidden to the tokei analyzer", async () => {
-    await handler({ path: testDir, include_hidden: true });
-    expect(analyzeMock).toHaveBeenCalledWith(
-      testDir,
-      expect.objectContaining({ includeHidden: true })
+  it("checks hidden files only when include_hidden is set", async () => {
+    const dir = await realpath(
+      await scratchFiles({
+        ".hidden.ts": "export const a = 1;\n",
+        "visible.ts": "export const b = 1;\n",
+      })
     );
+
+    const hidden = parseContent(
+      await handler({ path: dir, include_hidden: true })
+    ) as CheckThresholdsResult;
+    const visible = parseContent(await handler({ path: dir })) as CheckThresholdsResult;
+
+    expect(hidden.summary.files_checked).toBe(2);
+    expect(visible.summary.files_checked).toBe(1);
   });
 
   it.each([".TS", "ts"])("selects only TypeScript files with %s", async (extension) => {
@@ -149,14 +88,15 @@ describe("function-pass skip reporting (M10)", () => {
   });
 
   it("reports files_skipped and scan_complete=false when the 1MB guard drops a file", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "scopewalker-thresh-huge-"));
-    const resolvedDir = await realpath(dir);
-    const hugeFilePath = join(resolvedDir, "huge.ts");
     // A single-function file over the 1MB AST size guard, so walkSourceFiles
     // silently drops it from the function pass (M10: this used to be invisible).
     // It lives in its own directory so it can't be mistaken for the shared
     // testDir's already-oversized bigFunc.ts / anotherBig.ts functions.
-    await writeFile(hugeFilePath, `export function big() {\n${"x".repeat(1024 * 1024 + 1)}\n}\n`);
+    const resolvedDir = await realpath(await scratchDir());
+    await writeFile(
+      join(resolvedDir, "huge.ts"),
+      `export function big() {\n${"x".repeat(1024 * 1024 + 1)}\n}\n`
+    );
 
     const response = await handler({ path: resolvedDir });
     const result = parseContent(response) as CheckThresholdsResult;
@@ -164,7 +104,5 @@ describe("function-pass skip reporting (M10)", () => {
     expect(result.violations.oversized_functions).toHaveLength(0);
     expect(result.summary.files_skipped).toBe(1);
     expect(result.summary.scan_complete).toBe(false);
-
-    await rm(resolvedDir, { recursive: true, force: true });
   });
 });

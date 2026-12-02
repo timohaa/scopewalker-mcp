@@ -1,77 +1,23 @@
 import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
-import { analyze } from "../lib/tokei.js";
-import type * as tokeiModule from "../lib/tokei.js";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { scratchDir } from "../testUtils/scratchDir.js";
+import { writeThresholdFixtures } from "../testUtils/thresholdFixtures.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { CheckThresholdsResult } from "../types/index.js";
 import { registerCheckThresholdsTool } from "./checkThresholds.js";
 
-vi.mock("../lib/tokei.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof tokeiModule>();
-  return { ...actual, analyze: vi.fn(actual.analyze) };
-});
-
 let testDir: string;
 const handler = getToolHandler(registerCheckThresholdsTool, "check_thresholds");
-const analyzeMock = vi.mocked(analyze);
 
 beforeAll(async () => {
-  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-thresh-limits-test-"));
-  testDir = await realpath(tempPath);
-
-  await writeFile(
-    join(testDir, "small.ts"),
-    `export const x = 1;
-export const y = 2;
-`
-  );
-
-  // 325-line file holding one 325-line function
-  const longFunctionLines = Array.from(
-    { length: 322 },
-    (_, i) => `  const line${String(i)} = ${String(i)};`
-  );
-  await writeFile(
-    join(testDir, "bigFunc.ts"),
-    `export function oversizedFunction() {
-${longFunctionLines.join("\n")}
-  return line0;
-}
-`
-  );
-
-  // 315-line file holding one 315-line function
-  const anotherLongFunc = Array.from(
-    { length: 312 },
-    (_, i) => `  const val${String(i)} = ${String(i)};`
-  );
-  await writeFile(
-    join(testDir, "anotherBig.ts"),
-    `export function anotherOversizedFunction() {
-${anotherLongFunc.join("\n")}
-  return val0;
-}
-`
-  );
-
-  // Unsupported language file
-  await writeFile(
-    join(testDir, "data.txt"),
-    `This is a plain text file.
-It has multiple lines.
-But no functions to parse.
-`
-  );
+  testDir = await realpath(await mkdtemp(join(tmpdir(), "scopewalker-thresh-limits-test-")));
+  await writeThresholdFixtures(testDir);
 });
 
 afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
-});
-
-beforeEach(() => {
-  analyzeMock.mockClear();
 });
 
 describe("single-file path handling", () => {
@@ -85,8 +31,7 @@ describe("single-file path handling", () => {
   });
 
   it("reports the skip when the scanned path is itself an oversized file", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "scopewalker-thresh-huge-single-"));
-    const hugeFilePath = join(await realpath(dir), "huge.ts");
+    const hugeFilePath = join(await realpath(await scratchDir()), "huge.ts");
     await writeFile(hugeFilePath, `export function big() {\n${"x".repeat(1024 * 1024 + 1)}\n}\n`);
 
     const response = await handler({ path: hugeFilePath });
@@ -95,8 +40,6 @@ describe("single-file path handling", () => {
     expect(result.violations.oversized_functions).toHaveLength(0);
     expect(result.summary.files_skipped).toBe(1);
     expect(result.summary.scan_complete).toBe(false);
-
-    await rm(dir, { recursive: true, force: true });
   });
 });
 
@@ -132,20 +75,15 @@ describe("limits and unsupported files", () => {
     expect(result.summary.functions_checked).toBeLessThan(fullResult.summary.functions_checked);
   });
 
-  it("skips unsupported language files for function analysis", async () => {
+  it("counts an unsupported-language file's lines but not its functions", async () => {
     const response = await handler({ path: testDir });
     const result = parseContent(response) as CheckThresholdsResult;
 
-    // data.txt should be checked for file size but not for functions
+    // tokei counts data.txt alongside the three TypeScript files...
     expect(result.summary.files_checked).toBe(4);
-    // It's only 4 lines so won't appear in oversized_files
-    const txtViolation = result.violations.oversized_files.find((f) => f.path.endsWith("data.txt"));
-    expect(txtViolation).toBeUndefined();
-
-    // No function violations from txt file
-    const txtFuncViolation = result.violations.oversized_functions.find((f) =>
-      f.path.endsWith("data.txt")
-    );
-    expect(txtFuncViolation).toBeUndefined();
+    // ...but only the two TypeScript functions reach the function pass, and
+    // data.txt is not reported as a skipped file either.
+    expect(result.summary.functions_checked).toBe(2);
+    expect(result.summary.files_skipped).toBe(0);
   });
 });

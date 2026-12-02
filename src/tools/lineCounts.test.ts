@@ -1,20 +1,13 @@
 import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
-import { analyze } from "../lib/tokei.js";
-import type * as tokeiModule from "../lib/tokei.js";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { scratchFiles } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { LineCountsResult } from "../types/index.js";
 import { registerLineCountsTool } from "./lineCounts.js";
 
-vi.mock("../lib/tokei.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof tokeiModule>();
-  return { ...actual, analyze: vi.fn(actual.analyze) };
-});
-
 let testDir: string;
-const analyzeMock = vi.mocked(analyze);
 const handler = getToolHandler(registerLineCountsTool, "get_line_counts");
 
 beforeAll(async () => {
@@ -43,10 +36,6 @@ export function main() {
   );
 });
 
-beforeEach(() => {
-  analyzeMock.mockClear();
-});
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -68,20 +57,11 @@ describe("sorting and totals", () => {
     expect(result.summary.total_files).toBe(2);
   });
 
-  it("supports alternate sorting", async () => {
-    const response = await handler({ path: testDir, sort_by: "name" });
+  // helper.ts has 3 lines, main.ts has 8 lines
+  it.each(["name", "lines_asc"])("sorts by %s", async (sortBy) => {
+    const response = await handler({ path: testDir, sort_by: sortBy });
     const result = parseContent(response) as LineCountsResult;
-    expect(result.files[0]?.path).toBe("helper.ts");
-    expect(result.files[1]?.path).toBe("main.ts");
-  });
-
-  it("sorts by lines ascending", async () => {
-    const response = await handler({ path: testDir, sort_by: "lines_asc" });
-    const result = parseContent(response) as LineCountsResult;
-
-    // helper.ts has 3 lines, main.ts has 8 lines
-    expect(result.files[0]?.path).toBe("helper.ts");
-    expect(result.files[1]?.path).toBe("main.ts");
+    expect(result.files.map((f) => f.path)).toEqual(["helper.ts", "main.ts"]);
   });
 });
 
@@ -105,29 +85,30 @@ describe("errors and filtering", () => {
     expect(errorPayload.error.code).toBe("PATH_NOT_FOUND");
   });
 
-  it("filters files by grep keyword", async () => {
-    const response = await handler({ path: testDir, grep: "helper" });
+  it.each([
+    ["helper", "helper.ts"],
+    // The keyword match is case-insensitive.
+    ["MAIN", "main.ts"],
+  ])("filters files by grep keyword %s", async (grep, expected) => {
+    const response = await handler({ path: testDir, grep });
     const result = parseContent(response) as LineCountsResult;
-
-    // Should only include helper.ts (matches "helper")
-    expect(result.files.length).toBe(1);
-    expect(result.files[0]?.path).toBe("helper.ts");
+    expect(result.files.map((f) => f.path)).toEqual([expected]);
   });
 
-  it("grep filter is case-insensitive", async () => {
-    const response = await handler({ path: testDir, grep: "MAIN" });
-    const result = parseContent(response) as LineCountsResult;
-
-    // Should match main.ts despite uppercase search
-    expect(result.files.length).toBe(1);
-    expect(result.files[0]?.path).toBe("main.ts");
-  });
-
-  it("forwards include_hidden to the tokei analyzer", async () => {
-    await handler({ path: testDir, include_hidden: true });
-    expect(analyzeMock).toHaveBeenCalledWith(
-      testDir,
-      expect.objectContaining({ includeHidden: true })
+  it("counts hidden files only when include_hidden is set", async () => {
+    const dir = await realpath(
+      await scratchFiles({
+        ".hidden.ts": "export const a = 1;\n",
+        "visible.ts": "export const b = 1;\n",
+      })
     );
+
+    const hidden = parseContent(
+      await handler({ path: dir, include_hidden: true, sort_by: "name" })
+    ) as LineCountsResult;
+    const visible = parseContent(await handler({ path: dir })) as LineCountsResult;
+
+    expect(hidden.files.map((f) => f.path)).toEqual([".hidden.ts", "visible.ts"]);
+    expect(visible.files.map((f) => f.path)).toEqual(["visible.ts"]);
   });
 });

@@ -89,46 +89,45 @@ describe("walkSourceFiles", () => {
     expect(languages).toEqual({ "plain.h": "c", "widget.h": "cpp" });
   });
 
-  it("yields only files with a detectable language", async () => {
-    const seen = await walkedPaths(["README.md", "notes.txt", "a.ts"]);
-    expect(seen).toEqual(["a.ts"]);
-  });
-
-  it("skips files over the size guard", async () => {
-    const seen = await walkedPaths(["huge.ts", "a.ts"]);
-    expect(seen).toEqual(["a.ts"]);
-  });
-
-  it("skips unreadable paths instead of throwing", async () => {
-    const seen = await walkedPaths(["missing.ts", "a.ts"]);
-    expect(seen).toEqual(["a.ts"]);
-  });
-
-  it("yields every file when maxFiles is undefined", async () => {
-    const seen = await walkedPaths(["a.ts", "b.ts", "c.ts"]);
-    expect(seen).toEqual(["a.ts", "b.ts", "c.ts"]);
-  });
-
-  it("yields every file when maxFiles exceeds the analyzable count", async () => {
-    const seen = await walkedPaths(["a.ts", "b.ts"], 99);
-    expect(seen).toEqual(["a.ts", "b.ts"]);
-  });
-
-  it("caps the number of files yielded", async () => {
-    const seen = await walkedPaths(["a.ts", "b.ts", "c.ts"], 2);
-    expect(seen).toEqual(["a.ts", "b.ts"]);
-  });
-
-  // The bug this parameter exists to fix: a leading non-source file used to consume
-  // the caller's max_files budget, so max_files: 1 analyzed nothing at all.
-  it("does not spend the cap on files it cannot analyze", async () => {
-    const seen = await walkedPaths(["README.md", "notes.txt", "a.ts", "b.ts"], 1);
-    expect(seen).toEqual(["a.ts"]);
-  });
-
-  it("does not spend the cap on oversized or unreadable files", async () => {
-    const seen = await walkedPaths(["huge.ts", "missing.ts", "a.ts"], 1);
-    expect(seen).toEqual(["a.ts"]);
+  it.each([
+    [
+      "only files with a detectable language",
+      ["README.md", "notes.txt", "a.ts"],
+      undefined,
+      ["a.ts"],
+    ],
+    ["no file over the size guard", ["huge.ts", "a.ts"], undefined, ["a.ts"]],
+    ["no unreadable path, without throwing", ["missing.ts", "a.ts"], undefined, ["a.ts"]],
+    [
+      "every file when maxFiles is undefined",
+      ["a.ts", "b.ts", "c.ts"],
+      undefined,
+      ["a.ts", "b.ts", "c.ts"],
+    ],
+    [
+      "every file when maxFiles exceeds the analyzable count",
+      ["a.ts", "b.ts"],
+      99,
+      ["a.ts", "b.ts"],
+    ],
+    ["at most maxFiles files", ["a.ts", "b.ts", "c.ts"], 2, ["a.ts", "b.ts"]],
+    // The bug the cap parameter exists to fix: a leading non-source file used to
+    // consume the caller's max_files budget, so max_files: 1 analyzed nothing.
+    [
+      "without spending the cap on files it cannot analyze",
+      ["README.md", "notes.txt", "a.ts", "b.ts"],
+      1,
+      ["a.ts"],
+    ],
+    [
+      "without spending the cap on oversized or unreadable files",
+      ["huge.ts", "missing.ts", "a.ts"],
+      1,
+      ["a.ts"],
+    ],
+    ["every file when the cap is non-positive", ["a.ts", "b.ts"], 0, ["a.ts", "b.ts"]],
+  ])("yields %s", async (_case, paths, maxFiles, expected) => {
+    expect(await walkedPaths(paths, maxFiles)).toEqual(expected);
   });
 
   it("stops reading once the cap is reached", async () => {
@@ -137,11 +136,6 @@ describe("walkSourceFiles", () => {
     const seen = await walkedPaths(["a.ts", "b.ts"], 1);
     expect(seen).toEqual(["a.ts"]);
     expect(vi.mocked(readFile)).toHaveBeenCalledTimes(1);
-  });
-
-  it("treats a non-positive cap as no cap", async () => {
-    const seen = await walkedPaths(["a.ts", "b.ts"], 0);
-    expect(seen).toEqual(["a.ts", "b.ts"]);
   });
 
   it("reports absolute paths as-is when not scanning a directory", async () => {

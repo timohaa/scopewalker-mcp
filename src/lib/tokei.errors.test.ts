@@ -132,6 +132,8 @@ describe("analyze - failure paths: process outcome errors", () => {
     const promise = analyze(process.cwd(), { isDirectory: true });
 
     await vi.advanceTimersByTimeAsync(30_000);
+    // The timer itself must kill the process, before tokei reports its exit.
+    expect(fakeChild.kill).toHaveBeenCalledWith("SIGKILL");
     fakeChild.emit("close", null, "SIGKILL");
 
     const result = await promise;
@@ -142,19 +144,5 @@ describe("analyze - failure paths: process outcome errors", () => {
       expect(result.error.error.message).toContain("30s");
       expect(result.error.error.message).toMatch(/extensions|ignore_patterns/);
     }
-    expect(fakeChild.kill).toHaveBeenCalledWith("SIGKILL");
-  });
-});
-
-describe("analyze - timeout handling", () => {
-  it("kills the process with SIGKILL on timeout", async () => {
-    vi.useFakeTimers();
-    const promise = analyze(process.cwd(), { isDirectory: true });
-
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(fakeChild.kill).toHaveBeenCalledWith("SIGKILL");
-
-    fakeChild.emit("close", null, "SIGKILL");
-    await promise;
   });
 });

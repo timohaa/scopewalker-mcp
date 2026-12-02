@@ -13,22 +13,13 @@ async function countIn(code: string, language: SupportedLanguage): Promise<Map<s
   return counts;
 }
 
-describe("deadCodeReferences - tokenize", () => {
-  it("keeps a unicode identifier as one token", () => {
-    expect(tokenize("café")).toEqual(["café"]);
-  });
-
-  it("keeps a $-prefixed name as one token", () => {
-    expect(tokenize("$foo")).toEqual(["$foo"]);
-  });
-
-  it("extracts every word from quoted text", () => {
-    expect(tokenize('"hello world"')).toEqual(["hello", "world"]);
-  });
-
-  it("finds nothing in text with no identifier-shaped characters", () => {
-    expect(tokenize("+-*/();,.")).toEqual([]);
-  });
+it.each([
+  ["a unicode identifier as one token", "café", ["café"]],
+  ["a $-prefixed name as one token", "$foo", ["$foo"]],
+  ["every word from quoted text", '"hello world"', ["hello", "world"]],
+  ["nothing in text with no identifier-shaped characters", "+-*/();,.", []],
+])("tokenize keeps %s", (_case, text, expected) => {
+  expect(tokenize(text)).toEqual(expected);
 });
 
 describe("deadCodeReferences - countOccurrences", () => {
@@ -55,7 +46,7 @@ describe("deadCodeReferences - countOccurrences", () => {
 
   it("counts the symbol named by a Go //export directive", async () => {
     const counts = await countIn("package sample\n\n//export someName\nfunc other() {}\n", "go");
-    expect(counts.get("someName")).toBeGreaterThanOrEqual(1);
+    expect(counts.get("someName")).toBe(1);
   });
 
   it("counts the symbol named by a Go //go:linkname directive", async () => {
@@ -63,7 +54,7 @@ describe("deadCodeReferences - countOccurrences", () => {
       "package sample\n\n//go:linkname localName importpath.Symbol\nfunc other() {}\n",
       "go"
     );
-    expect(counts.get("localName")).toBeGreaterThanOrEqual(1);
+    expect(counts.get("localName")).toBe(1);
   });
 
   it("does not treat an ordinary Go comment as a directive", async () => {

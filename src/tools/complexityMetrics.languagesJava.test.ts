@@ -66,8 +66,10 @@ public class Imports {
     const result = parseContent(response) as ComplexityMetricsResult;
 
     // Each else-if is a sibling branch, not nested control flow, so depth stays
-    // far below the 5 levels a naive walk of this chain would count
-    expect(result.files[0]?.metrics.max_nesting_depth).toBeLessThanOrEqual(2);
+    // at 1 rather than the 5 levels a naive walk of this chain would count, and
+    // each of the five branches scores 1
+    expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(5);
 
     const nestingHotspots =
       result.files[0]?.hotspots.filter((h) => h.issue === "nesting_depth") ?? [];
@@ -105,7 +107,9 @@ public class Imports {
     // Should trigger nesting hotspot (threshold is 4)
     const nestingHotspots =
       result.files[0]?.hotspots.filter((h) => h.issue === "nesting_depth") ?? [];
-    expect(nestingHotspots.length).toBeGreaterThan(0);
+    expect(nestingHotspots.map((h) => [h.function, h.value])).toEqual([["deepMethod", 5]]);
+    // 1 + 2 + 3 + 4 + 5
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(15);
   });
 });
 
@@ -133,7 +137,7 @@ describe("Java cognitive complexity", () => {
 
     // Java names the node switch_expression, which nesting depth already counted
     // while cognitive complexity used to score it zero
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThanOrEqual(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(1);
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
   });
 });

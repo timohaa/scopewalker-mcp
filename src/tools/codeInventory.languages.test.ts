@@ -182,11 +182,10 @@ void greet(void) {
     const result = parseContent(response) as CodeInventoryResult;
 
     const cFile = result.inventory.find((f) => f.file.endsWith("math.c"));
-    expect(cFile).toBeDefined();
-
-    const names = cFile?.items.map((i) => i.name);
-    expect(names).toEqual(expect.arrayContaining(["add", "greet"]));
-    expect(cFile?.items.every((i) => i.type === "function")).toBe(true);
+    expect(cFile?.items.map((i) => [i.name, i.type])).toEqual([
+      ["add", "function"],
+      ["greet", "function"],
+    ]);
     expect(result.summary.total_functions).toBe(2);
   });
 });

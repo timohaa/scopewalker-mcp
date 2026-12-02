@@ -1,13 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { getFunctions, parseCode, detectLanguage } from "./treeSitter.js";
+import { getFunctions, parseCode } from "./treeSitter.js";
 
 describe("C language support", () => {
-  it("detects C language from .c extension", () => {
-    expect(detectLanguage("main.c")).toBe("c");
-    expect(detectLanguage("utils.h")).toBe("c");
-  });
-
-  it("extracts C functions", async () => {
+  it("extracts C functions with their start lines", async () => {
     const code = `
 int main(void) {
     return 0;
@@ -18,19 +13,19 @@ void helper(int x) {
 }
 `;
     const functions = await getFunctions(code, "c");
-    expect(functions.length).toBe(2);
-    expect(functions.map((f) => f.name)).toContain("main");
-    expect(functions.map((f) => f.name)).toContain("helper");
+    expect(functions.map((f) => [f.name, f.startLine])).toEqual([
+      ["main", 2],
+      ["helper", 6],
+    ]);
   });
 
-  it("parses C code and returns AST", async () => {
-    const code = `int foo(void) { return 42; }`;
-    const tree = await parseCode(code, "c");
-    expect(tree).not.toBeNull();
+  it("parses C code into a translation unit", async () => {
+    const tree = await parseCode(`int foo(void) { return 42; }`, "c");
     expect(tree?.rootNode.type).toBe("translation_unit");
+    expect(tree?.rootNode.hasError).toBe(false);
   });
 
-  it("extracts C functions with correct line numbers", async () => {
+  it("starts each C function at its declaration line, not a leading comment", async () => {
     const code = `// comment
 int first(void) {
     return 1;
@@ -40,20 +35,16 @@ int second(void) {
     return 2;
 }`;
     const functions = await getFunctions(code, "c");
-    const first = functions.find((f) => f.name === "first");
-    const second = functions.find((f) => f.name === "second");
-
-    expect(first).toBeDefined();
-    expect(second).toBeDefined();
-    expect(first?.startLine).toBe(2);
-    expect(second?.startLine).toBe(6);
+    expect(functions.map((f) => [f.name, f.startLine])).toEqual([
+      ["first", 2],
+      ["second", 6],
+    ]);
   });
 });
 
 describe("C++ language support", () => {
   it("parses C++ constructs with the real C++ grammar", async () => {
     const tree = await parseCode("class Foo { public: void bar() {} };", "cpp");
-    expect(tree).not.toBeNull();
     expect(tree?.rootNode.type).toBe("translation_unit");
     // The C grammar cannot parse class definitions; the C++ grammar can
     expect(tree?.rootNode.children.map((c) => c.type)).toContain("class_specifier");
@@ -84,11 +75,6 @@ int main() {
 }
 `;
     const functions = await getFunctions(code, "cpp");
-    const names = functions.map((f) => f.name);
-
-    expect(names).toContain("helper");
-    expect(names).toContain("render");
-    expect(names).toContain("Widget::resize");
-    expect(names).toContain("main");
+    expect(functions.map((f) => f.name)).toEqual(["helper", "render", "Widget::resize", "main"]);
   });
 });

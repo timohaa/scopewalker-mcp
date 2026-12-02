@@ -63,10 +63,9 @@ describe("cyclomatic complexity", () => {
 
     expect(nested.metrics.max_cyclomatic_complexity).toBe(4);
     expect(flat.metrics.max_cyclomatic_complexity).toBe(4);
-    // ...while cognitive complexity still tells them apart.
-    expect(nested.metrics.max_cognitive_complexity).toBeGreaterThan(
-      flat.metrics.max_cognitive_complexity
-    );
+    // ...while cognitive complexity still tells them apart: 1 + 2 + 3 against 1 + 1 + 1.
+    expect(nested.metrics.max_cognitive_complexity).toBe(6);
+    expect(flat.metrics.max_cognitive_complexity).toBe(3);
   });
 
   it("counts every function node exactly once", async () => {
@@ -183,7 +182,9 @@ ${inner}
     if (parent === undefined || callback === undefined) throw new Error("Expected two functions");
     expect(parent.name).toBe("outer");
     expect(callback.name).toBe("cb");
-    expect(parent.cyclomatic_complexity).toBeGreaterThanOrEqual(callback.cyclomatic_complexity);
+    // Both cover the callback's eleven decisions: 1 + 11.
+    expect(parent.cyclomatic_complexity).toBe(12);
+    expect(callback.cyclomatic_complexity).toBe(12);
   });
 });
 

@@ -159,8 +159,10 @@ struct DocumentedStruct {
     const response = await handler({ path: testDir });
     const result = parseContent(response) as DocumentationCoverageResult;
 
-    expect(result.coverage.documented).toBeGreaterThanOrEqual(1);
-    expect(result.coverage.undocumented).toBeGreaterThanOrEqual(1);
+    // Only the functions count: the documented struct is not a documentable
+    // symbol yet (docs/known-bugs.md, "Go and Rust type declarations").
+    expect(result.coverage).toMatchObject({ documented: 1, undocumented: 1 });
+    expect(result.undocumented_items.map((item) => item.name)).toEqual(["undocumented_fn"]);
   });
 });
 
@@ -200,7 +202,9 @@ type Calculator struct {
     const response = await handler({ path: testDir });
     const result = parseContent(response) as DocumentationCoverageResult;
 
-    expect(result.coverage.documented).toBeGreaterThanOrEqual(1);
-    expect(result.coverage.undocumented).toBeGreaterThanOrEqual(1);
+    // Only the functions count: the documented struct is not a documentable
+    // symbol yet (docs/known-bugs.md, "Go and Rust type declarations").
+    expect(result.coverage).toMatchObject({ documented: 1, undocumented: 1 });
+    expect(result.undocumented_items.map((item) => item.name)).toEqual(["undocumentedFunc"]);
   });
 });

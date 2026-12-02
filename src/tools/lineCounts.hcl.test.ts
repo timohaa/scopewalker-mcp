@@ -1,7 +1,7 @@
 import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { it, expect, beforeAll, afterAll } from "vitest";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { LineCountsResult } from "../types/index.js";
 import { registerLineCountsTool } from "./lineCounts.js";
@@ -22,19 +22,15 @@ afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
 });
 
-describe("get_line_counts - HCL extension filters", () => {
-  it("maps hcl, tf, and tfvars filters to HCL and returns Terraform line counts", async () => {
-    for (const [extension, name] of [
-      [".hcl", "config.hcl"],
-      [".TF", "main.tf"],
-      ["tfvars", "values.tfvars"],
-    ]) {
-      const response = await handler({ path: testDir, extensions: [extension], sort_by: "name" });
-      expect(response.isError).toBeUndefined();
-      const result = parseContent(response) as LineCountsResult;
+it.each([
+  [".hcl", "config.hcl"],
+  [".TF", "main.tf"],
+  ["tfvars", "values.tfvars"],
+])("maps the %s filter to HCL and returns its Terraform line counts", async (extension, name) => {
+  const response = await handler({ path: testDir, extensions: [extension], sort_by: "name" });
+  expect(response.isError).toBeUndefined();
+  const result = parseContent(response) as LineCountsResult;
 
-      expect(result.files.map((file) => file.path)).toEqual([name]);
-      expect(result.summary.total_code_lines).toBe(1);
-    }
-  });
+  expect(result.files.map((file) => file.path)).toEqual([name]);
+  expect(result.summary.total_code_lines).toBe(1);
 });

@@ -1,58 +1,31 @@
-import { describe, it, expect } from "vitest";
+import { it, expect } from "vitest";
 import { detectLanguage } from "./treeSitter.js";
 
-describe("detectLanguage", () => {
-  it("detects TypeScript files", () => {
-    expect(detectLanguage("foo.ts")).toBe("typescript");
-    expect(detectLanguage("foo.tsx")).toBe("typescript");
-  });
-
-  it("detects JavaScript files", () => {
-    expect(detectLanguage("foo.js")).toBe("javascript");
-    expect(detectLanguage("foo.jsx")).toBe("javascript");
-    expect(detectLanguage("foo.mjs")).toBe("javascript");
-    expect(detectLanguage("foo.cjs")).toBe("javascript");
-  });
-
-  it("detects Python files", () => {
-    expect(detectLanguage("foo.py")).toBe("python");
-  });
-
-  it("detects Go files", () => {
-    expect(detectLanguage("foo.go")).toBe("go");
-  });
-
-  it("detects Rust files", () => {
-    expect(detectLanguage("foo.rs")).toBe("rust");
-  });
-
-  it("detects Java files", () => {
-    expect(detectLanguage("foo.java")).toBe("java");
-  });
-
-  it("detects C files", () => {
-    expect(detectLanguage("foo.c")).toBe("c");
-    expect(detectLanguage("foo.h")).toBe("c");
-  });
-
-  it("detects C++ files", () => {
-    expect(detectLanguage("foo.cpp")).toBe("cpp");
-    expect(detectLanguage("foo.cc")).toBe("cpp");
-    expect(detectLanguage("foo.hh")).toBe("cpp");
-    expect(detectLanguage("foo.hxx")).toBe("cpp");
-    expect(detectLanguage("foo.ipp")).toBe("cpp");
-    expect(detectLanguage("foo.inl")).toBe("cpp");
-    expect(detectLanguage("foo.tpp")).toBe("cpp");
-    expect(detectLanguage("foo.hpp")).toBe("cpp");
-  });
-
-  it("detects Ruby files", () => {
-    expect(detectLanguage("foo.rb")).toBe("ruby");
-  });
-
-  it("returns null for unknown extensions", () => {
-    expect(detectLanguage("foo.xyz")).toBeNull();
-    expect(detectLanguage("foo.md")).toBeNull();
-    expect(detectLanguage("foo.json")).toBeNull();
-  });
+it.each([
+  ["foo.ts", "typescript"],
+  ["foo.tsx", "typescript"],
+  ["foo.js", "javascript"],
+  ["foo.jsx", "javascript"],
+  ["foo.mjs", "javascript"],
+  ["foo.cjs", "javascript"],
+  ["foo.py", "python"],
+  ["foo.go", "go"],
+  ["foo.rs", "rust"],
+  ["foo.java", "java"],
+  ["foo.c", "c"],
+  ["foo.h", "c"],
+  ["foo.cpp", "cpp"],
+  ["foo.cc", "cpp"],
+  ["foo.hh", "cpp"],
+  ["foo.hxx", "cpp"],
+  ["foo.ipp", "cpp"],
+  ["foo.inl", "cpp"],
+  ["foo.tpp", "cpp"],
+  ["foo.hpp", "cpp"],
+  ["foo.rb", "ruby"],
+  ["foo.xyz", null],
+  ["foo.md", null],
+  ["foo.json", null],
+])("detectLanguage(%s) returns %s", (file, expected) => {
+  expect(detectLanguage(file)).toBe(expected);
 });

@@ -35,51 +35,32 @@ describe("boundedInt schemas", () => {
   }
 });
 
-describe("ignorePatternsSchema", () => {
-  it("accepts an in-range array", () => {
-    expect(ignorePatternsSchema.safeParse(["node_modules", "dist"]).success).toBe(true);
-  });
-
-  it("accepts undefined", () => {
-    expect(ignorePatternsSchema.safeParse(undefined).success).toBe(true);
-  });
-
-  it("rejects an array one above the max length", () => {
-    const patterns = Array.from({ length: 101 }, (_, i) => `pattern-${String(i)}`);
-    expect(ignorePatternsSchema.safeParse(patterns).success).toBe(false);
-  });
-
-  it("accepts a slash-anchored multi-segment pattern", () => {
-    const result = ignorePatternsSchema.safeParse(["/Users/you/project/vendor"]);
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects an unexpanded ~ home-directory pattern", () => {
-    expect(ignorePatternsSchema.safeParse(["~/project/vendor"]).success).toBe(false);
-  });
-
-  it("accepts a relative glob pattern that merely mentions vendor", () => {
-    expect(ignorePatternsSchema.safeParse(["**/vendor/**", "vendor"]).success).toBe(true);
-  });
+it.each([
+  ["an in-range array", ["node_modules", "dist"]],
+  ["undefined", undefined],
+  ["a slash-anchored multi-segment pattern", ["/Users/you/project/vendor"]],
+  ["a relative glob pattern that merely mentions vendor", ["**/vendor/**", "vendor"]],
+])("ignorePatternsSchema accepts %s", (_case, patterns) => {
+  expect(ignorePatternsSchema.safeParse(patterns).success).toBe(true);
 });
 
-describe("extensionsSchema", () => {
-  it("accepts plain extension tokens with or without a leading dot", () => {
-    expect(extensionsSchema.safeParse(["ts", ".tsx"]).success).toBe(true);
-  });
-
-  it("accepts undefined", () => {
-    expect(extensionsSchema.safeParse(undefined).success).toBe(true);
-  });
-
-  it("rejects a token carrying glob/path syntax", () => {
-    expect(extensionsSchema.safeParse(["ts,../x"]).success).toBe(false);
-  });
+it.each([
+  [
+    "an array one above the max length",
+    Array.from({ length: 101 }, (_, i) => `pattern-${String(i)}`),
+  ],
+  ["an unexpanded ~ home-directory pattern", ["~/project/vendor"]],
+  ...["C:/project/vendor", "C:\\project\\vendor", "\\\\server\\share", "//server/share"].map(
+    (pattern) => [`filesystem pattern ${pattern}`, [pattern]] as [string, string[]]
+  ),
+])("ignorePatternsSchema rejects %s", (_case, patterns) => {
+  expect(ignorePatternsSchema.safeParse(patterns).success).toBe(false);
 });
 
-it.each(["C:/project/vendor", "C:\\project\\vendor", "\\\\server\\share", "//server/share"])(
-  "rejects filesystem pattern %s",
-  (pattern) => {
-    expect(ignorePatternsSchema.safeParse([pattern]).success).toBe(false);
-  }
-);
+it.each([
+  ["plain extension tokens with or without a leading dot", ["ts", ".tsx"], true],
+  ["undefined", undefined, true],
+  ["a token carrying glob/path syntax", ["ts,../x"], false],
+])("extensionsSchema given %s accepts it: %s", (_case, extensions, expected) => {
+  expect(extensionsSchema.safeParse(extensions).success).toBe(expected);
+});

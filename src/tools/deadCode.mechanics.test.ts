@@ -132,8 +132,9 @@ describe("find_dead_code - scan mechanics", () => {
     const result = parseContent(response) as DeadCodeResult;
 
     expect(result.summary.scan_complete).toBe(false);
-    expect(result.summary.files_skipped).toBeGreaterThan(0);
+    expect(result.summary.files_skipped).toBe(1);
+    // The one scanned file's local symbol is demoted for review, not reported dead
     expect(result.dead_code).toEqual([]);
-    expect(result.unreferenced_exports.length).toBeGreaterThan(0);
+    expect(result.unreferenced_exports.map((item) => item.name)).toEqual(["willMiss"]);
   });
 });

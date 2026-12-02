@@ -152,10 +152,10 @@ export function App() {
     const response = await handler({ path: join(testDir, "mixed.tsx") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
-    const paramHotspots = result.files[0]?.hotspots.filter((h) => h.issue === "parameters") ?? [];
-    const jsxHotspots = result.files[0]?.hotspots.filter((h) => h.issue === "jsx_props") ?? [];
-    expect(paramHotspots.length).toBeGreaterThanOrEqual(1);
-    expect(jsxHotspots.length).toBeGreaterThanOrEqual(1);
+    expect(result.files[0]?.hotspots.map((h) => [h.function, h.issue, h.value])).toEqual([
+      ["manyParams", "parameters", 6],
+      ["BigForm", "jsx_props", 8],
+    ]);
   });
 });
 

@@ -85,9 +85,12 @@ describe("documentationCoverage tool", () => {
     expect(result.coverage.undocumented).toBe(4);
     expect(result.coverage.percentage).toBeCloseTo(42.9, 1);
 
-    expect(result.undocumented_items.map((item) => item.name)).toEqual(
-      expect.arrayContaining(["subtract", "DataService", "fetch", "save"])
-    );
+    expect(result.undocumented_items.map((item) => item.name).sort()).toEqual([
+      "DataService",
+      "fetch",
+      "save",
+      "subtract",
+    ]);
     expect(result.summary.fully_documented_files).toBe(1);
     expect(result.summary.zero_documentation_files).toBe(1);
   });

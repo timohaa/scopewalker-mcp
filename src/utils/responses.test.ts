@@ -3,8 +3,10 @@ import { createError } from "./errors.js";
 import { createSuccessResponse, createErrorResponse, type ResponseMeta } from "./responses.js";
 
 describe("createSuccessResponse", () => {
-  it("creates MCP success response with JSON content", () => {
-    const data = { count: 42, items: ["a", "b"] };
+  it.each([
+    ["flat data", { count: 42, items: ["a", "b"] }],
+    ["nested objects", { nested: { deep: { value: true } } }],
+  ])("serializes %s as one JSON text block without isError", (_case, data) => {
     const response = createSuccessResponse(data);
 
     expect(response.content).toHaveLength(1);
@@ -23,12 +25,6 @@ describe("createSuccessResponse", () => {
     expect(withMeta.structuredContent).toHaveProperty("_meta.item_count", 1);
   });
 
-  it("handles nested objects", () => {
-    const data = { nested: { deep: { value: true } } };
-    const response = createSuccessResponse(data);
-    expect(JSON.parse(response.content[0]?.text ?? "")).toEqual(data);
-  });
-
   it("includes _meta block when itemCount is provided", () => {
     const data = { files: ["a.ts", "b.ts"] };
     const response = createSuccessResponse(data, { itemCount: 2 });
@@ -37,7 +33,6 @@ describe("createSuccessResponse", () => {
       files: string[];
     };
 
-    expect(parsed._meta).toBeDefined();
     expect(parsed._meta.item_count).toBe(2);
     expect(parsed._meta.response_size_chars).toBeGreaterThan(0);
     expect(parsed.files).toEqual(["a.ts", "b.ts"]);
@@ -62,7 +57,6 @@ describe("createSuccessResponse", () => {
     const response = createSuccessResponse(data, { itemCount: 2000 });
     const parsed = JSON.parse(response.content[0]?.text ?? "") as { _meta: ResponseMeta };
 
-    expect(parsed._meta.warning).toBeDefined();
     expect(parsed._meta.warning).toContain("Large response");
   });
 

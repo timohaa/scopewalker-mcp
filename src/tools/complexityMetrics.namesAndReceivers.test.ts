@@ -36,22 +36,13 @@ async function mostComplexName(file: string, code: string): Promise<string | und
 // This tool kept its own name extractor, which had no C/C++ declarator branch, so
 // every C and C++ function was reported as <anonymous> — including the plain ones
 // get_functions named correctly.
-describe("C and C++ function names", () => {
-  it("names a plain C function", async () => {
-    expect(await mostComplexName("plain.c", `int f(void) { return 0; }\n`)).toBe("f");
-  });
-
-  it("names a pointer-returning C function", async () => {
-    expect(await mostComplexName("ptr.c", `char *make_str(void) { return 0; }\n`)).toBe("make_str");
-  });
-
-  it("names a C++ member defined out of line", async () => {
-    expect(await mostComplexName("member.cpp", `int *W::get() { return 0; }\n`)).toBe("W::get");
-  });
-
-  it("names an arrow function bound to a constant", async () => {
-    expect(await mostComplexName("arrow.ts", `export const run = () => 1;\n`)).toBe("run");
-  });
+it.each([
+  ["a plain C function", "plain.c", `int f(void) { return 0; }\n`, "f"],
+  ["a pointer-returning C function", "ptr.c", `char *make_str(void) { return 0; }\n`, "make_str"],
+  ["a C++ member defined out of line", "member.cpp", `int *W::get() { return 0; }\n`, "W::get"],
+  ["an arrow function bound to a constant", "arrow.ts", `export const run = () => 1;\n`, "run"],
+])("names %s", async (_case, file, code, expected) => {
+  expect(await mostComplexName(file, code)).toBe(expected);
 });
 
 // Go's select is a switch over channels. Cyclomatic already charged per case, but

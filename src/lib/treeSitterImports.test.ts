@@ -1,36 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { it, expect } from "vitest";
 import { countImports } from "./treeSitterImports.js";
 
-describe("countImports", () => {
-  it("counts each Java import declaration once", async () => {
-    const code = `import java.util.List;
-import java.util.*;
-import static java.util.Collections.emptyList;
-
-class Example {}`;
-
-    expect(await countImports(code, "java")).toBe(3);
-  });
-
-  it("counts individual Go imports in a grouped declaration", async () => {
-    const code = `package main
-
-import (
-    "fmt"
-    "os"
-)`;
-
-    expect(await countImports(code, "go")).toBe(2);
-  });
-
-  it("counts Go imports in single-line declarations", async () => {
-    const code = `package main
-
-import "fmt"
-import "os"`;
-
-    expect(await countImports(code, "go")).toBe(2);
-  });
+it.each([
+  [
+    "each Java import declaration once",
+    "java",
+    `import java.util.List;\nimport java.util.*;\nimport static java.util.Collections.emptyList;\n\nclass Example {}`,
+    3,
+  ],
+  [
+    "individual Go imports in a grouped declaration",
+    "go",
+    `package main\n\nimport (\n    "fmt"\n    "os"\n)`,
+    2,
+  ],
+  ["Go imports in single-line declarations", "go", `package main\n\nimport "fmt"\nimport "os"`, 2],
+] as const)("counts %s", async (_case, language, code, expected) => {
+  expect(await countImports(code, language)).toBe(expected);
 });
 
 it.each([

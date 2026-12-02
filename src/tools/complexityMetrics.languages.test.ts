@@ -64,7 +64,7 @@ func classify(x int) string {
 
     // Go names the node expression_switch_statement, not switch_statement, so a
     // single-switch function used to score zero
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThanOrEqual(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(1);
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
   });
 
@@ -93,73 +93,39 @@ func describe(x interface{}) string {
 
     // Go's type switch is a separate node type again (type_switch_statement), so
     // it too used to score zero
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThanOrEqual(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(1);
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
   });
 });
 
-describe("parameter counts across grammars", () => {
-  it("counts Rust parameters", async () => {
-    await writeFile(
-      join(testDir, "params.rs"),
-      `fn make(a: i32, b: i32, c: i32) -> i32 {
-    a + b + c
-}
-`
-    );
+it.each([
+  [
+    "Rust parameters",
+    "params.rs",
+    `fn make(a: i32, b: i32, c: i32) -> i32 {\n    a + b + c\n}\n`,
+    3,
+  ],
+  ["Ruby parameters", "params.rb", `def baz(a, b, c, d)\nend\n`, 4],
+  [
+    "C parameters nested inside the declarator",
+    "params.c",
+    `void helper(int a, int b, int c, int d, int e) {}\n`,
+    5,
+  ],
+  [
+    "Go grouped parameters, ignoring the method receiver",
+    "params.go",
+    // Grouped "a, b, c int" is a single AST node covering three parameters.
+    `package main\n\ntype Point struct{ X int }\n\nfunc Make(a, b, c int, d string) int { return a }\n\nfunc (p *Point) Scale(f int) int { return f }\n`,
+    4,
+  ],
+])("counts %s", async (_case, file, code, expected) => {
+  await writeFile(join(testDir, file), code);
 
-    const response = await handler({ path: join(testDir, "params.rs") });
-    const result = parseContent(response) as ComplexityMetricsResult;
+  const response = await handler({ path: join(testDir, file) });
+  const result = parseContent(response) as ComplexityMetricsResult;
 
-    expect(result.files[0]?.metrics.max_parameters).toBe(3);
-  });
-
-  it("counts Ruby parameters", async () => {
-    await writeFile(
-      join(testDir, "params.rb"),
-      `def baz(a, b, c, d)
-end
-`
-    );
-
-    const response = await handler({ path: join(testDir, "params.rb") });
-    const result = parseContent(response) as ComplexityMetricsResult;
-
-    expect(result.files[0]?.metrics.max_parameters).toBe(4);
-  });
-
-  it("counts C parameters nested inside the declarator", async () => {
-    await writeFile(
-      join(testDir, "params.c"),
-      `void helper(int a, int b, int c, int d, int e) {}
-`
-    );
-
-    const response = await handler({ path: join(testDir, "params.c") });
-    const result = parseContent(response) as ComplexityMetricsResult;
-
-    expect(result.files[0]?.metrics.max_parameters).toBe(5);
-  });
-
-  it("expands Go grouped parameters and ignores the method receiver", async () => {
-    await writeFile(
-      join(testDir, "params.go"),
-      `package main
-
-type Point struct{ X int }
-
-// Grouped "a, b, c int" is a single AST node covering three parameters.
-func Make(a, b, c int, d string) int { return a }
-
-func (p *Point) Scale(f int) int { return f }
-`
-    );
-
-    const response = await handler({ path: join(testDir, "params.go") });
-    const result = parseContent(response) as ComplexityMetricsResult;
-
-    expect(result.files[0]?.metrics.max_parameters).toBe(4);
-  });
+  expect(result.files[0]?.metrics.max_parameters).toBe(expected);
 });
 
 describe("Ruby", () => {
@@ -201,7 +167,7 @@ end
 
     // Ruby's elsif is its own node rather than a nested if, so the chain used to
     // score as a single branch
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThan(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(3);
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
   });
 });
@@ -282,6 +248,7 @@ describe("Rust", () => {
     // match_expression and closure_expression were only in the nesting list, so
     // depth already counted both while the score used to come back zero
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(2);
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThan(0);
+    // The match scores 1; the closure only deepens nesting.
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(1);
   });
 });

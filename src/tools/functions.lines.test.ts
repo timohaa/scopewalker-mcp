@@ -84,20 +84,28 @@ describe("sorting behavior", () => {
     const file = result.files.find((entry) => entry.path.endsWith("app.ts"));
     const namedFunctions = file?.functions.filter((fn) => fn.name !== "<anonymous>");
 
+    expect(result.is_directory).toBe(false);
+    expect(result.files).toHaveLength(1);
     expect(namedFunctions?.map((fn) => fn.name)).toEqual(["longFunc", "mediumFunc", "shortFunc"]);
-    expect(result.summary.total_functions).toBeGreaterThanOrEqual(3);
+    expect(result.summary.total_functions).toBe(3);
     expect(result.summary.largest_function?.name).toBe("longFunc");
     expect(result.summary.functions_over_50_lines).toBe(0);
   });
 
   it("sorts functions by name when sort_by is 'name'", async () => {
-    const response = await handler({ path: testDir, sort_by: "name" });
-    const result = parseContent(response) as FunctionLineCountsResult;
+    // app.ts orders its functions identically by size and by name, so this
+    // fixture puts the largest function in the middle of the alphabet.
+    const dir = await scratchFiles({
+      "order.ts": `export function beta() {\n  const a = 1;\n  const b = 2;\n  return a + b;\n}\n\nexport function alpha() {\n  return 1;\n}\n\nexport function gamma() {\n  const a = 1;\n  return a;\n}\n`,
+    });
 
-    const file = result.files.find((entry) => entry.path.endsWith("app.ts"));
-    const namedFunctions = file?.functions.filter((fn) => fn.name !== "<anonymous>");
+    const byName = parseContent(
+      await handler({ path: dir, sort_by: "name" })
+    ) as FunctionLineCountsResult;
+    const bySize = parseContent(await handler({ path: dir })) as FunctionLineCountsResult;
 
-    expect(namedFunctions?.map((fn) => fn.name)).toEqual(["longFunc", "mediumFunc", "shortFunc"]);
+    expect(byName.files[0]?.functions.map((fn) => fn.name)).toEqual(["alpha", "beta", "gamma"]);
+    expect(bySize.files[0]?.functions.map((fn) => fn.name)).toEqual(["beta", "gamma", "alpha"]);
   });
 
   it("sorts functions ascending when sort_by is 'lines_asc'", async () => {
@@ -152,33 +160,35 @@ describe("filtering behavior", () => {
   });
 
   it("handles extension filtering", async () => {
-    const response = await handler({ path: testDir, extensions: [".ts"] });
+    const dir = await scratchFiles({
+      "kept.ts": "export function kept() {\n  return 1;\n}\n",
+      "dropped.js": "function dropped() {\n  return 1;\n}\n",
+    });
+
+    const response = await handler({ path: dir, extensions: [".ts"] });
     const result = parseContent(response) as FunctionLineCountsResult;
 
-    expect(result.files.map((f) => f.path).sort()).toEqual(["another.ts", "app.ts", "big.ts"]);
+    expect(result.files.map((f) => f.path)).toEqual(["kept.ts"]);
   });
 
   it("filters by grep keyword matching function names", async () => {
     const response = await handler({ path: testDir, grep: "long" });
     const result = parseContent(response) as FunctionLineCountsResult;
 
-    // Should find longFunc
-    const appFile = result.files.find((f) => f.path.endsWith("app.ts"));
-    expect(appFile).toBeDefined();
-    expect(appFile?.functions.some((fn) => fn.name === "longFunc")).toBe(true);
-
-    // Should not include functions that don't match
-    expect(appFile?.functions.some((fn) => fn.name === "shortFunc")).toBe(false);
+    // Only longFunc matches, so only app.ts is listed
+    expect(result.files.map((f) => [f.path, f.functions.map((fn) => fn.name)])).toEqual([
+      ["app.ts", ["longFunc"]],
+    ]);
   });
 
   it("grep filter matches file paths", async () => {
     const response = await handler({ path: testDir, grep: "big" });
     const result = parseContent(response) as FunctionLineCountsResult;
 
-    // Should include big.ts file (path matches)
-    const bigFile = result.files.find((f) => f.path.endsWith("big.ts"));
-    expect(bigFile).toBeDefined();
-    expect(bigFile?.functions.length).toBeGreaterThan(0);
+    // Only big.ts matches by path, and it keeps all its functions
+    expect(result.files.map((f) => [f.path, f.functions.map((fn) => fn.name)])).toEqual([
+      ["big.ts", ["bigFunction"]],
+    ]);
   });
 });
 
@@ -192,15 +202,6 @@ describe("metrics and thresholds", () => {
 
     // Verify the big function is the largest
     expect(result.summary.largest_function?.name).toBe("bigFunction");
-  });
-
-  it("handles single file path", async () => {
-    const response = await handler({ path: join(testDir, "app.ts") });
-    const result = parseContent(response) as FunctionLineCountsResult;
-
-    expect(result.is_directory).toBe(false);
-    expect(result.files.length).toBe(1);
-    expect(result.summary.total_functions).toBeGreaterThanOrEqual(3);
   });
 });
 

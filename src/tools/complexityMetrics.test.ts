@@ -102,8 +102,12 @@ describe("core metrics", () => {
     const nestingFile = result.files.find((file) => file.path.endsWith("nested.ts"));
     const paramsFile = result.files.find((file) => file.path.endsWith("manyParams.ts"));
 
-    expect(nestingFile?.hotspots.some((hotspot) => hotspot.issue === "nesting_depth")).toBe(true);
-    expect(paramsFile?.hotspots.some((hotspot) => hotspot.issue === "parameters")).toBe(true);
+    expect(nestingFile?.hotspots.map((h) => [h.function, h.issue, h.value])).toEqual([
+      ["deepNesting", "nesting_depth", 5],
+    ]);
+    expect(paramsFile?.hotspots.map((h) => [h.function, h.issue, h.value])).toEqual([
+      ["tooManyParams", "parameters", 8],
+    ]);
   });
 
   it("summarizes overall complexity metrics", async () => {
@@ -111,7 +115,7 @@ describe("core metrics", () => {
     const result = parseContent(response) as ComplexityMetricsResult;
 
     expect(result.summary.files_analyzed).toBe(3);
-    expect(result.summary.total_hotspots).toBeGreaterThanOrEqual(2);
+    expect(result.summary.total_hotspots).toBe(2);
     expect(result.summary.most_complex_file?.path).toContain("nested.ts");
 
     const importStats = result.files.find((file) => file.path.endsWith("withImports.ts"));
@@ -159,8 +163,8 @@ export const withParams = (a: number, b: number) => a + b;
     const response = await handler({ path: join(dir, "arrows.ts") });
     const result = parseContent(response) as ComplexityMetricsResult;
 
-    // Should not throw, should analyze both functions
-    expect(result.files[0]?.metrics).toBeDefined();
+    // Should analyze both functions, with 0 and 2 parameters
+    expect(result.files[0]?.metrics).toMatchObject({ function_count: 2, max_parameters: 2 });
     // Neither should trigger parameter hotspot (0 and 2 params respectively)
     const paramHotspots = result.files[0]?.hotspots.filter((h) => h.issue === "parameters") ?? [];
     expect(paramHotspots).toHaveLength(0);

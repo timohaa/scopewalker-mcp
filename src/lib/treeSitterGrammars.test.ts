@@ -2,49 +2,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { loadGrammar } from "./treeSitterGrammars.js";
 
 describe("loadGrammar", () => {
-  it("loads TypeScript grammar", async () => {
-    const grammar = await loadGrammar("typescript");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads JavaScript grammar", async () => {
-    const grammar = await loadGrammar("javascript");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads Python grammar", async () => {
-    const grammar = await loadGrammar("python");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads Go grammar", async () => {
-    const grammar = await loadGrammar("go");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads Rust grammar", async () => {
-    const grammar = await loadGrammar("rust");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads Java grammar", async () => {
-    const grammar = await loadGrammar("java");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads C grammar", async () => {
-    const grammar = await loadGrammar("c");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads C++ grammar", async () => {
-    const grammar = await loadGrammar("cpp");
-    expect(grammar).not.toBeNull();
-  });
-
-  it("loads Ruby grammar", async () => {
-    const grammar = await loadGrammar("ruby");
-    expect(grammar).not.toBeNull();
+  it.each([
+    "typescript",
+    "javascript",
+    "python",
+    "go",
+    "rust",
+    "java",
+    "c",
+    "cpp",
+    "ruby",
+  ] as const)("loads the %s grammar", async (language) => {
+    expect(await loadGrammar(language)).not.toBeNull();
   });
 
   it("returns null for unsupported language", async () => {

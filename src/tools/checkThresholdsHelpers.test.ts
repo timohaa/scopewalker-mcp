@@ -67,7 +67,7 @@ describe("findOversizedFunctions", () => {
       100
     );
 
-    expect(totalFunctions).toBeGreaterThanOrEqual(1);
+    expect(totalFunctions).toBe(1);
     expect(filesSkipped).toBe(0);
   });
 
@@ -98,19 +98,11 @@ describe("findOversizedFunctions", () => {
 describe("sortAndLimitViolations", () => {
   const violations = [{ lines: 10 }, { lines: 30 }, { lines: 20 }];
 
-  it("sorts by line count descending", () => {
-    const sorted = sortAndLimitViolations(violations);
-    expect(sorted.map((v) => v.lines)).toEqual([30, 20, 10]);
-  });
-
-  it("applies a limit when provided", () => {
-    const limited = sortAndLimitViolations(violations, 2);
-    expect(limited.map((v) => v.lines)).toEqual([30, 20]);
-  });
-
-  it("returns all sorted violations when no limit is given", () => {
-    const result = sortAndLimitViolations(violations, undefined);
-    expect(result).toHaveLength(3);
+  it.each([
+    [undefined, [30, 20, 10]],
+    [2, [30, 20]],
+  ])("sorts by line count descending with limit %s", (limit, expected) => {
+    expect(sortAndLimitViolations(violations, limit).map((v) => v.lines)).toEqual(expected);
   });
 });
 

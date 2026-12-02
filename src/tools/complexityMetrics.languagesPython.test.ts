@@ -55,7 +55,7 @@ def main():
 
     // Python attaches elif_clause to the if_statement instead of nesting a
     // second if, so the chain used to score as a single branch
-    expect(result.files[0]?.metrics.cognitive_complexity).toBeGreaterThan(1);
+    expect(result.files[0]?.metrics.cognitive_complexity).toBe(3);
     expect(result.files[0]?.metrics.max_nesting_depth).toBe(1);
   });
 });
@@ -83,11 +83,11 @@ def regular_function(a, b, c, d, e, f, g):
     const hotspots = result.files[0]?.hotspots ?? [];
     const paramHotspots = hotspots.filter((h) => h.issue === "parameters");
 
-    expect(paramHotspots.length).toBeGreaterThanOrEqual(2);
-    expect(paramHotspots.some((h) => h.function === "instance_method")).toBe(true);
-    expect(paramHotspots.some((h) => h.function === "regular_function")).toBe(true);
-    // class_method should NOT appear since it only has 2 params after excluding cls
-    expect(paramHotspots.some((h) => h.function === "class_method")).toBe(false);
+    // self and cls are skipped, so class_method's two parameters stay under the threshold
+    expect(paramHotspots.map((h) => [h.function, h.value])).toEqual([
+      ["instance_method", 6],
+      ["regular_function", 7],
+    ]);
   });
 
   it("excludes *args and **kwargs from parameter count", async () => {
@@ -107,10 +107,9 @@ def many_params(a, b, c, d, e, f):
     const hotspots = result.files[0]?.hotspots ?? [];
     const paramHotspots = hotspots.filter((h) => h.issue === "parameters");
 
-    // variadic_func has only 2 real params (a, b), *args and **kwargs excluded
-    expect(paramHotspots.some((h) => h.function === "variadic_func")).toBe(false);
-    // many_params has 6 params, should trigger hotspot
-    expect(paramHotspots.some((h) => h.function === "many_params")).toBe(true);
+    // variadic_func has only 2 real params (a, b), *args and **kwargs excluded;
+    // many_params has 6 params, so it alone triggers the hotspot
+    expect(paramHotspots.map((h) => [h.function, h.value])).toEqual([["many_params", 6]]);
   });
 
   it("counts parameters following splat markers", async () => {
