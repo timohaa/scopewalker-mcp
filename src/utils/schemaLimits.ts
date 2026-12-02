@@ -54,7 +54,7 @@ export const ignorePatternsSchema = z
     z
       .string()
       .max(MAX_PATTERN_LENGTH)
-      .refine((pattern) => !isUnusablePattern(pattern), { message: RELATIVE_PATTERN_MESSAGE })
+      .refine((pattern) => !isUnusablePattern(pattern), { error: RELATIVE_PATTERN_MESSAGE })
   )
   .max(MAX_ARRAY_LENGTH)
   .optional()
