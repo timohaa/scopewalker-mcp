@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -11,8 +11,7 @@ describe("documentationCoverage - Rust doc comment forms", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    rustDir = join(tmpdir(), `scopewalker-doc-rust-forms-${String(Date.now())}`);
-    await mkdir(rustDir, { recursive: true });
+    rustDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-rust-forms-"));
 
     await writeFile(
       join(rustDir, "forms.rs"),

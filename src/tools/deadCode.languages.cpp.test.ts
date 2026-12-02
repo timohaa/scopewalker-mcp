@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -11,8 +11,7 @@ const handler = getToolHandler(registerDeadCodeTool, "find_dead_code");
 let dir: string;
 
 beforeAll(async () => {
-  dir = join(tmpdir(), `scopewalker-dead-cpp-${String(Date.now())}`);
-  await mkdir(dir, { recursive: true });
+  dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-cpp-"));
 
   await writeFile(
     join(dir, "math.c"),

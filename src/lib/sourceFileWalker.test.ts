@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
 import type * as fsModule from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,8 +32,7 @@ async function walkedPaths(filePaths: string[], maxFiles?: number): Promise<stri
 }
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-walker-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-walker-test-"));
 
   await writeFile(join(testDir, "README.md"), "# not a supported language\n");
   await writeFile(join(testDir, "notes.txt"), "also unsupported\n");

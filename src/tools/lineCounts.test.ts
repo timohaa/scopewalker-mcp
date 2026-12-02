@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
@@ -18,8 +18,7 @@ const analyzeMock = vi.mocked(analyze);
 const handler = getToolHandler(registerLineCountsTool, "get_line_counts");
 
 beforeAll(async () => {
-  const tempPath = join(tmpdir(), `scopewalker-lines-test-${String(Date.now())}`);
-  await mkdir(tempPath, { recursive: true });
+  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-lines-test-"));
   testDir = await realpath(tempPath);
 
   await writeFile(

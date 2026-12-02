@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -36,8 +36,7 @@ describe("findOversizedFunctions", () => {
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-thresh-helpers-test-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-thresh-helpers-test-"));
     await writeFile(join(testDir, "small.ts"), "export function tiny() { return 1; }\n");
     // A file large enough to exceed the default 1MB size guard.
     await writeFile(

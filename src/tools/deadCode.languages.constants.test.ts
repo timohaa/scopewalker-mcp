@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -23,7 +23,7 @@ async function findingsOf(path: string): Promise<DeadCodeItem[]> {
 }
 
 beforeAll(async () => {
-  dir = join(tmpdir(), `scopewalker-dead-constants-${String(Date.now())}`);
+  dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-constants-"));
   await mkdir(join(dir, "rust"), { recursive: true });
   await mkdir(join(dir, "go"), { recursive: true });
 

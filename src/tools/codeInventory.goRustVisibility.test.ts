@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -12,8 +12,7 @@ let visTestDir: string;
 const visHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
 beforeAll(async () => {
-  visTestDir = join(tmpdir(), `scopewalker-inv-vis-test-${String(Date.now())}`);
-  await mkdir(visTestDir, { recursive: true });
+  visTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-vis-test-"));
 
   await writeFile(
     join(visTestDir, "shapes.go"),

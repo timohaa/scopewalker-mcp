@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -19,8 +19,7 @@ describe("documentationCoverage - member classification", () => {
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-symbols-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-symbols-"));
   });
 
   afterAll(async () => {
@@ -91,8 +90,7 @@ describe("documentationCoverage - body-less and field-bound members", () => {
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-members-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-members-"));
   });
 
   afterAll(async () => {
@@ -170,8 +168,7 @@ describe("documentationCoverage - C and C++ records (struct declarations)", () =
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-records-decl-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-records-decl-"));
   });
 
   afterAll(async () => {
@@ -237,8 +234,7 @@ describe("documentationCoverage - C and C++ records (enums, unions and pointers)
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-records-other-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-records-other-"));
   });
 
   afterAll(async () => {

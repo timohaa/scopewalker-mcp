@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -12,8 +12,7 @@ describe("find_dead_code - Ruby", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-rb-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-rb-"));
 
     await writeFile(
       join(dir, "calc.rb"),

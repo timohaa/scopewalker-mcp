@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -21,7 +21,7 @@ async function findingsOf(
 let rootDir: string;
 
 beforeAll(async () => {
-  rootDir = join(tmpdir(), `scopewalker-dead-core-${String(Date.now())}`);
+  rootDir = await mkdtemp(join(tmpdir(), "scopewalker-dead-core-"));
 
   await mkdir(join(rootDir, "basic"), { recursive: true });
   await writeFile(

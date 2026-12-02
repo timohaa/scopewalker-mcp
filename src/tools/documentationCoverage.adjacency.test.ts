@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -25,8 +25,7 @@ describe("documentationCoverage - comment adjacency (blank line gaps)", () => {
   }
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-adjacency-blank-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-adjacency-blank-"));
   });
 
   afterAll(async () => {
@@ -114,8 +113,7 @@ describe("documentationCoverage - comment adjacency (trailing/attribution)", () 
   }
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-adjacency-trailing-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-adjacency-trailing-"));
   });
 
   afterAll(async () => {
@@ -190,8 +188,7 @@ describe("documentationCoverage - comment blocks and decorators", () => {
   }
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-decorators-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-decorators-"));
   });
 
   afterAll(async () => {

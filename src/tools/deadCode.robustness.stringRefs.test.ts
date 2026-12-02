@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -24,8 +24,7 @@ describe("find_dead_code - string-based reference guards", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-strrefs-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-strrefs-"));
 
     await writeFile(
       join(dir, "getattr.py"),

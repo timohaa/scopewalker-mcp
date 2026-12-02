@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -11,8 +11,7 @@ describe("codeInventory tool - Python (module and widget)", () => {
   const pyHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    pyTestDir = join(tmpdir(), `scopewalker-inv-py-test-basic-${String(Date.now())}`);
-    await mkdir(pyTestDir, { recursive: true });
+    pyTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-py-test-basic-"));
 
     await writeFile(
       join(pyTestDir, "module.py"),
@@ -102,8 +101,7 @@ describe("codeInventory tool - Python (decorators)", () => {
   const pyHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    pyTestDir = join(tmpdir(), `scopewalker-inv-py-test-decorated-${String(Date.now())}`);
-    await mkdir(pyTestDir, { recursive: true });
+    pyTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-py-test-decorated-"));
 
     await writeFile(
       join(pyTestDir, "decorated.py"),
@@ -161,8 +159,7 @@ describe("codeInventory tool - C", () => {
   const cHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    cTestDir = join(tmpdir(), `scopewalker-inv-c-test-${String(Date.now())}`);
-    await mkdir(cTestDir, { recursive: true });
+    cTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-c-test-"));
 
     await writeFile(
       join(cTestDir, "math.c"),
@@ -199,8 +196,7 @@ describe("codeInventory tool - Ruby", () => {
   const rbHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    rbTestDir = join(tmpdir(), `scopewalker-inv-rb-test-${String(Date.now())}`);
-    await mkdir(rbTestDir, { recursive: true });
+    rbTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-rb-test-"));
 
     await writeFile(
       join(rbTestDir, "calculator.rb"),

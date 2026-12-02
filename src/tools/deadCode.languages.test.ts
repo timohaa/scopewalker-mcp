@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -22,8 +22,7 @@ describe("find_dead_code - Python", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-py-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-py-"));
 
     await writeFile(
       dir + "/mod.py",
@@ -94,8 +93,7 @@ describe("find_dead_code - Go", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-go-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-go-"));
 
     await writeFile(
       dir + "/main.go",

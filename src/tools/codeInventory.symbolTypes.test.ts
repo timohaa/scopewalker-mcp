@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -13,8 +13,7 @@ describe("codeInventory tool - C++ record types", () => {
   const cppHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    cppTestDir = join(tmpdir(), `scopewalker-inv-cpp-test-${String(Date.now())}`);
-    await mkdir(cppTestDir, { recursive: true });
+    cppTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-cpp-test-"));
 
     await writeFile(
       join(cppTestDir, "widget.cpp"),
@@ -79,8 +78,7 @@ describe("codeInventory tool - Rust and Go record types", () => {
   const typeHandler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
   beforeAll(async () => {
-    typeTestDir = join(tmpdir(), `scopewalker-inv-types-test-${String(Date.now())}`);
-    await mkdir(typeTestDir, { recursive: true });
+    typeTestDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-types-test-"));
 
     await writeFile(
       join(typeTestDir, "shapes.rs"),

@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -7,8 +7,7 @@ import { isFileWithinSizeLimit } from "./fileGuards.js";
 let testDir: string;
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-fileguards-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-fileguards-test-"));
   await writeFile(join(testDir, "small.txt"), "hello world");
 });
 

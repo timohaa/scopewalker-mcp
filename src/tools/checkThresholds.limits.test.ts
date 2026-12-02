@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
@@ -18,8 +18,7 @@ const handler = getToolHandler(registerCheckThresholdsTool, "check_thresholds");
 const analyzeMock = vi.mocked(analyze);
 
 beforeAll(async () => {
-  const tempPath = join(tmpdir(), `scopewalker-thresh-limits-test-${String(Date.now())}`);
-  await mkdir(tempPath, { recursive: true });
+  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-thresh-limits-test-"));
   testDir = await realpath(tempPath);
 
   await writeFile(
@@ -86,8 +85,7 @@ describe("single-file path handling", () => {
   });
 
   it("reports the skip when the scanned path is itself an oversized file", async () => {
-    const dir = join(tmpdir(), `scopewalker-thresh-huge-single-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    const dir = await mkdtemp(join(tmpdir(), "scopewalker-thresh-huge-single-"));
     const hugeFilePath = join(await realpath(dir), "huge.ts");
     await writeFile(hugeFilePath, `export function big() {\n${"x".repeat(1024 * 1024 + 1)}\n}\n`);
 

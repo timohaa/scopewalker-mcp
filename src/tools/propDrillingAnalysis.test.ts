@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Parser from "tree-sitter";
@@ -200,8 +200,7 @@ describe("analyzeFilesForParameters", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-propdrilling-analysis-test-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-propdrilling-analysis-test-"));
   });
 
   afterAll(async () => {

@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -133,8 +133,7 @@ void Widget::resize() {}
 let dir: string;
 
 beforeAll(async () => {
-  dir = join(tmpdir(), `scopewalker-dead-robust-${String(Date.now())}`);
-  await mkdir(dir, { recursive: true });
+  dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-robust-"));
 
   await writeScriptGuardFixtures(dir);
   await writeClassGuardFixtures(dir);

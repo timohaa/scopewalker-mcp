@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -14,8 +14,7 @@ describe("documentationCoverage tool - multi-language", () => {
   );
 
   beforeAll(async () => {
-    langTestDir = join(tmpdir(), `scopewalker-doc-lang-test-${String(Date.now())}`);
-    await mkdir(langTestDir, { recursive: true });
+    langTestDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-lang-test-"));
 
     await writeFile(
       join(langTestDir, "module.py"),
@@ -96,8 +95,7 @@ describe("documentationCoverage tool - Go methods", () => {
   const goHandler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    goTestDir = join(tmpdir(), `scopewalker-doc-multi-go-test-${String(Date.now())}`);
-    await mkdir(goTestDir, { recursive: true });
+    goTestDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-multi-go-test-"));
 
     await writeFile(
       join(goTestDir, "point.go"),
@@ -145,8 +143,7 @@ describe("documentationCoverage tool - C/C++", () => {
   );
 
   beforeAll(async () => {
-    cppTestDir = join(tmpdir(), `scopewalker-doc-cpp-test-${String(Date.now())}`);
-    await mkdir(cppTestDir, { recursive: true });
+    cppTestDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-cpp-test-"));
 
     await writeFile(
       join(cppTestDir, "widget.cpp"),
@@ -227,8 +224,7 @@ describe("documentationCoverage tool - Ruby", () => {
   );
 
   beforeAll(async () => {
-    rubyTestDir = join(tmpdir(), `scopewalker-doc-ruby-test-${String(Date.now())}`);
-    await mkdir(rubyTestDir, { recursive: true });
+    rubyTestDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-ruby-test-"));
 
     await writeFile(
       join(rubyTestDir, "widget.rb"),

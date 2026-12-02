@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import { mkdir, rm, writeFile, realpath, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -12,7 +12,7 @@ const handler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 const deadCodeHandler = getToolHandler(registerDeadCodeTool, "find_dead_code");
 
 beforeAll(async () => {
-  const tempPath = join(tmpdir(), `scopewalker-inv-go-grouped-${String(Date.now())}`);
+  const tempPath = await mkdtemp(join(tmpdir(), "scopewalker-inv-go-grouped-"));
   await mkdir(join(tempPath, "grouped"), { recursive: true });
   testDir = await realpath(tempPath);
   await writeFile(

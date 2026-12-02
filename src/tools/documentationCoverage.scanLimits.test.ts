@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -16,8 +16,7 @@ describe("documentationCoverage - skipped files", () => {
   const handler = getToolHandler(registerDocumentationCoverageTool, "get_documentation_coverage");
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `scopewalker-doc-limits-${String(Date.now())}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-limits-"));
 
     const filler = "// padding\n".repeat(100_000);
     await writeFile(join(testDir, "huge.ts"), `${filler}export function undocumented(): void {}\n`);

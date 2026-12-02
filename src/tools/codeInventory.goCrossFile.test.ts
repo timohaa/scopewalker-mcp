@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -17,7 +17,7 @@ let testDir: string;
 const handler = getToolHandler(registerCodeInventoryTool, "get_code_inventory");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-inv-go-xfile-${String(Date.now())}`);
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-inv-go-xfile-"));
 
   // Package `a`: type declared in one file, methods in two others.
   await mkdir(join(testDir, "a"), { recursive: true });

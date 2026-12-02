@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -29,8 +29,7 @@ async function undocumentedIn(dirName: string, source: string): Promise<string[]
 }
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-doc-cpp-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-doc-cpp-"));
 });
 
 afterAll(async () => {

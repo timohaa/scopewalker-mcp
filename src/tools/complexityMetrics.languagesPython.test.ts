@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -10,8 +10,7 @@ let testDir: string;
 const handler = getToolHandler(registerComplexityMetricsTool, "get_complexity_metrics");
 
 beforeAll(async () => {
-  testDir = join(tmpdir(), `scopewalker-cmplx-lang2-py-test-${String(Date.now())}`);
-  await mkdir(testDir, { recursive: true });
+  testDir = await mkdtemp(join(tmpdir(), "scopewalker-cmplx-lang2-py-test-"));
 });
 
 afterAll(async () => {

@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -19,8 +19,7 @@ describe("find_dead_code - C tag references and pointer returns", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-cstructs-c-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-cstructs-c-"));
 
     await writeFile(
       join(dir, "shapes.c"),
@@ -108,8 +107,7 @@ describe("find_dead_code - C++ tag references and pointer returns", () => {
   let dir: string;
 
   beforeAll(async () => {
-    dir = join(tmpdir(), `scopewalker-dead-cstructs-cpp-${String(Date.now())}`);
-    await mkdir(dir, { recursive: true });
+    dir = await mkdtemp(join(tmpdir(), "scopewalker-dead-cstructs-cpp-"));
 
     await writeFile(
       join(dir, "boxes.cpp"),
