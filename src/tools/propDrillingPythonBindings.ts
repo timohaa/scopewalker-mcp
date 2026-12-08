@@ -88,13 +88,7 @@ const NAME_READERS: Record<string, NameReader> = {
 };
 
 // Statements after which the name holds a value that never comes from the parameter.
-const LASTING_REBINDINGS = [
-  "match_statement",
-  "import_statement",
-  "import_from_statement",
-  "function_definition",
-  "class_definition",
-];
+const LASTING_REBINDINGS = ["match_statement", "import_statement", "import_from_statement"];
 
 /**
  * Scopes a rebinding inside the parameter's own function. A plain assignment
@@ -105,6 +99,8 @@ const LASTING_REBINDINGS = [
  * ends, so it hides the parameter inside the handler only.
  */
 function ownFunctionSite(n: Node, names: Node[], owner: Node): BindingSite | null {
+  if (n.type === "function_definition" || n.type === "class_definition")
+    return { names, scope: owner, from: n.childForFieldName("body")?.startIndex };
   if (n.type === "for_statement")
     return { names, scope: owner, from: n.childForFieldName("body")?.startIndex };
   if (n.type === "case_clause") return { names, scope: n, from: n.startIndex };
@@ -119,7 +115,13 @@ function ownFunctionSite(n: Node, names: Node[], owner: Node): BindingSite | nul
 export function pythonBindingSite(n: Node, owner: Node | null): BindingSite | null {
   if (n.type === "for_in_clause") {
     const scope = enclosing(n, COMPREHENSIONS);
-    return { names: fieldTargets("left")(n), scope, from: scope?.startIndex };
+    const outer = scope?.namedChildren.find((c) => c.type === "for_in_clause");
+    return {
+      names: fieldTargets("left")(n),
+      scope,
+      from: scope?.startIndex,
+      except: outer?.childForFieldName("right"),
+    };
   }
   const names = NAME_READERS[n.type]?.(n) ?? [];
   if (!names.length) return null;

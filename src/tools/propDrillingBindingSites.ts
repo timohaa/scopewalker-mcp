@@ -11,6 +11,8 @@ type Node = Parser.SyntaxNode;
  */
 export interface BindingSite {
   names: Node[];
+  /** Subexpression evaluated in the enclosing scope, such as a comprehension’s first iterable. */
+  except?: Node | null | undefined;
   scope: Node | null;
   from?: number | undefined;
   to?: number | undefined;
@@ -43,7 +45,16 @@ function rustLetCondition(n: Node): BindingSite {
   };
 }
 
+/** Rust items bind throughout their enclosing block, including before the declaration. */
+function rustItemSite(n: Node): BindingSite {
+  const scope = enclosing(n, RUST_BLOCKS);
+  return { names: n.childrenForFieldName("name"), scope, from: scope?.startIndex };
+}
+
 const RUST_SITES: Record<string, SiteReader> = {
+  function_item: rustItemSite,
+  static_item: rustItemSite,
+  const_item: rustItemSite,
   let_declaration: (n) => ({
     names: rustPatternNames(n.childForFieldName("pattern")),
     scope: enclosing(n, RUST_BLOCKS),
@@ -91,11 +102,16 @@ const GO_SITES: Record<string, SiteReader> = {
   }),
   type_switch_statement: (n) => {
     const alias = n.childForFieldName("alias");
-    return { names: alias?.namedChildren ?? [], scope: n, from: alias?.endIndex };
+    return {
+      names: alias?.namedChildren ?? [],
+      scope: n,
+      from: n.childForFieldName("value")?.endIndex,
+    };
   },
 };
 
 const C_SCOPES = [
+  "for_range_loop",
   "compound_statement",
   "for_statement",
   "if_statement",
@@ -138,21 +154,37 @@ function javaDeclaredNames(n: Node): Node[] {
   return n.childrenForFieldName("declarator").flatMap((d) => d.childrenForFieldName("name"));
 }
 
-const JAVA_PATTERN_SCOPES = [
-  "method_declaration",
-  "constructor_declaration",
-  "compact_constructor_declaration",
-  "lambda_expression",
-  "class_body",
-];
+/** Tests whether exiting the true branch leaves only paths matching a negated pattern. */
+function exitsBranch(n: Node | null): boolean {
+  if (n?.type === "block") return exitsBranch(n.lastNamedChild);
+  return (
+    n !== null &&
+    ["return_statement", "throw_statement", "continue_statement", "break_statement"].includes(
+      n.type
+    )
+  );
+}
 
-/**
- * Scopes a pattern variable to the rest of the method, lambda or class body
- * around it. Java's flow scoping can carry the variable past its own statement,
- * as in `if (!(o instanceof Foo x)) return; g(x);`.
- */
+/** Scopes a Java pattern to its switch arm or to paths where its if-condition matched. */
 function javaPatternSite(n: Node, names: Node[]): BindingSite {
-  return { names, scope: enclosing(n, JAVA_PATTERN_SCOPES) };
+  const scope = enclosing(n, [
+    "switch_rule",
+    "switch_block_statement_group",
+    "if_statement",
+    "block",
+  ]);
+  if (scope?.type !== "if_statement") return { names, scope };
+  let negated = false;
+  for (let p = n.parent; p && p.id !== scope.id; p = p.parent) {
+    if (p.type === "unary_expression" && p.childForFieldName("operator")?.text === "!")
+      negated = !negated;
+  }
+  const then = scope.childForFieldName("consequence");
+  if (!negated) return { names, scope, to: then?.endIndex };
+  const after = exitsBranch(then)
+    ? enclosing(scope, JAVA_SCOPES)
+    : scope.childForFieldName("alternative");
+  return { names, scope: after, from: then?.endIndex };
 }
 
 // Java rejects a local that shadows a parameter of the same method, so these
@@ -170,10 +202,14 @@ const JAVA_SITES: Record<string, SiteReader> = {
     names: n.childrenForFieldName("name"),
     scope: enclosing(n, ["catch_clause"]),
   }),
-  resource: (n) => ({
-    names: n.childrenForFieldName("name"),
-    scope: enclosing(n, ["try_with_resources_statement"]),
-  }),
+  resource: (n) => {
+    const scope = enclosing(n, ["try_with_resources_statement"]);
+    return {
+      names: n.childrenForFieldName("name"),
+      scope,
+      to: scope?.childForFieldName("body")?.endIndex,
+    };
+  },
   enhanced_for_statement: (n) => loopSite(n, n.childrenForFieldName("name")),
   instanceof_expression: (n) => javaPatternSite(n, n.childrenForFieldName("name")),
   // The variable follows its type; a record pattern's own type name is not a child here.

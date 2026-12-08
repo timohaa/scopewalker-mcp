@@ -8,6 +8,7 @@ type Node = Parser.SyntaxNode;
 interface Binding {
   name: string;
   scope: Node;
+  except?: Node | null | undefined;
   from: number;
   to: number;
 }
@@ -35,6 +36,7 @@ export function localBindings(body: Node, language: SupportedLanguage): Binding[
     for (const id of site.names.filter((name) => NAME_TYPES.includes(name.type)))
       result.push({
         name: id.text,
+        except: site.except,
         scope,
         from: site.from ?? n.endIndex,
         to: site.to ?? scope.endIndex,
@@ -44,8 +46,14 @@ export function localBindings(body: Node, language: SupportedLanguage): Binding[
   return result.filter((b) => !released.has(`${String(b.scope.id)}:${b.name}`));
 }
 
-/** A class attribute is visible in the class body only, not in the methods nested in it. */
+/** Checks whether a binding is visible at `use`, skipping `binding.except` and confining Python class attributes to the class body. */
 function reaches(binding: Binding, use: Node): boolean {
+  if (
+    binding.except &&
+    binding.except.startIndex <= use.startIndex &&
+    use.endIndex <= binding.except.endIndex
+  )
+    return false;
   return binding.scope.type !== "class_definition" || pythonScope(use)?.id === binding.scope.id;
 }
 

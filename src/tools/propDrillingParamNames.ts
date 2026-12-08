@@ -13,7 +13,7 @@ export function extractParameterNames(
   language: SupportedLanguage
 ): string[] {
   const paramListNode = findParameterList(funcNode) ?? lambdaParameterList(funcNode);
-  if (language === "typescript" || language === "javascript") {
+  if (["typescript", "javascript"].includes(language)) {
     const params = paramListNode?.namedChildren ?? [funcNode.childForFieldName("parameter")];
     return params.flatMap((p) =>
       boundNames(p?.childForFieldName("pattern") ?? p).map((n) => n.text)
@@ -28,7 +28,7 @@ export function extractParameterNames(
       ? pythonArguments(paramListNode.namedChildren.filter((node) => !node.isExtra))
       : paramListNode.namedChildren;
   for (const child of children) pushParameterName(child, names, language);
-  return names;
+  return language === "go" ? names.filter((name) => name !== "_") : names;
 }
 
 /** Locates a C++ lambda's parameters, which hang off an abstract declarator without a name. */

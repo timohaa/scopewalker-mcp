@@ -22,6 +22,7 @@ const typeWrappers = ["non_null_expression", "as_expression", "satisfies_express
 const prefixTypeWrappers = ["type_assertion"];
 // Scopes whose bodies cannot read the locals of the function around them.
 const closedScopes: Partial<Record<SupportedLanguage, string[]>> = {
+  rust: ["function_item", "impl_item"],
   ruby: ["method", "singleton_method", "class", "module"],
   c: ["field_declaration_list"],
   cpp: ["field_declaration_list"],
@@ -72,7 +73,20 @@ function references(value: Node, language: SupportedLanguage): Node[] {
     const n = pending.pop();
     if (!n) break;
     if (valueNames.includes(n.type)) found.push(n);
-    else if (["object", "array", "spread_element", "parenthesized_expression"].includes(n.type)) {
+    else if (
+      [
+        "object",
+        "array",
+        "spread_element",
+        "parenthesized_expression",
+        "variadic_argument",
+        "list_splat",
+        "dictionary_splat",
+        "splat_argument",
+        "hash_splat_argument",
+        "block_argument",
+      ].includes(n.type)
+    ) {
       pending.push(
         ...n.namedChildren.filter((c) => n.type !== "array" || c.type === "spread_element")
       );
@@ -100,13 +114,33 @@ function argumentValues(n: Node): Node[] {
   return [];
 }
 
+/** Reads every Python parameter binding, including receivers and variadic parameters omitted from metrics. */
+function pythonBinds(node: Node, use: Node): boolean {
+  const body = node.childForFieldName("body");
+  if (!body || use.startIndex < body.startIndex) return false;
+  const parameters = node.childForFieldName("parameters")?.namedChildren ?? [];
+  return parameters.some((param) => {
+    const binding =
+      param.childForFieldName("name") ??
+      (param.type === "typed_parameter" ? param.firstNamedChild : param);
+    const id = binding?.type.endsWith("splat_pattern") === true ? binding.firstNamedChild : binding;
+    return id?.type === "identifier" && id.text === use.text;
+  });
+}
+
 /** Checks nested parameter bindings between the use and its enclosing function. */
 function captures(use: Node, owner: Node, language: SupportedLanguage): boolean {
   for (let n = use.parent; n && n.id !== owner.id; n = n.parent) {
     if (closedScopes[language]?.includes(n.type) === true) return false;
     const binds =
       n.childForFieldName("parameters") !== null || declaratorFunctions.includes(n.type);
-    if (binds && extractParameterNames(n, language).includes(use.text)) return false;
+    if (!binds) continue;
+    if (
+      language === "python"
+        ? pythonBinds(n, use)
+        : extractParameterNames(n, language).includes(use.text)
+    )
+      return false;
   }
   return true;
 }

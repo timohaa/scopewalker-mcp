@@ -32,6 +32,23 @@ const py = (body: string): string => `def f(x):\n${body.replace(/^/gm, "    ")}\
 
 // Every call below passes a local that reuses the parameter's name.
 const SHADOWED: [string, SupportedLanguage, string][] = [
+  ["Python recursive def", "python", py("def x():\n    g(x)")],
+  ["Python class method using class binding", "python", py("class x:\n    def m(self): g(x)")],
+  ["Python inner splat", "python", py("def inner(*x): g(x)")],
+  ["Python inner keyword splat", "python", py("def inner(**x): g(x)")],
+  ["Rust nested function", "rust", "fn f(x:i32) {fn local(){use crate::values::x; g(x);}}"],
+  [
+    "Rust nested impl",
+    "rust",
+    "fn f(x:i32) {impl A {const Y:i32 = {use crate::values::x; g(x)};}}",
+  ],
+  ...["const x:i32=1;", "static x:i32=1;", "fn x(){}"].map(
+    (item): [string, SupportedLanguage, string] => [
+      "block item " + item,
+      "rust",
+      "fn f(x:i32) {{g(x); " + item + "}}",
+    ]
+  ),
   ["Rust tuple let", "rust", "fn f(x: i32) { let (x, y) = p; g(x); }"],
   ["Rust struct let", "rust", "fn f(x: i32) { let S { x, y: z } = p; g(x); }"],
   ["Rust renamed struct field", "rust", "fn f(x: i32) { let S { y: x } = p; g(x); }"],
@@ -159,6 +176,20 @@ it.each(SHADOWED)("hides the parameter behind a %s", async (_case, language, cod
 // Every call below passes the parameter itself, next to a same-named local
 // whose scope has ended or never covered the call.
 const FORWARDED: [string, SupportedLanguage, string][] = [
+  ["C++ range initializer", "cpp", "void f(int x){ for(int x=0; auto y: items) {} g(x); }"],
+  ["Go switch alias initializer", "go", go("switch x := g(x).(type) { case int: h(x) }")],
+  ["Python outer comprehension iterable", "python", py("return [y for x in g(x)]")],
+  ["Python nested default", "python", py("def x(x=g(x)): pass")],
+  ["Java sibling switch rule", "java", anon("switch (o) { case Foo x -> h(); default -> g(x); }")],
+  [
+    "Java sibling switch group",
+    "java",
+    anon("switch (o) { case Foo x: h(); break; default: g(x); }"),
+  ],
+  ["Java instanceof else", "java", anon("if(o instanceof Foo x) h(); else g(x);")],
+  ["Java instanceof after if", "java", anon("if(o instanceof Foo x) h(); g(x);")],
+  ["Java catch after resource", "java", anon("try(R x=open()) {} catch(E e){ g(x); }")],
+  ["Java finally after resource", "java", anon("try(R x=open()) {} finally { g(x); }")],
   ["C++ while condition", "cpp", "void f(int x) { while (int x = h()) { g(1); } g(x); }"],
   ["C++ switch condition", "cpp", "void f(int x) { switch (int x = h()) { case 1: g(1); } g(x); }"],
   ["C++ range for", "cpp", "void f(int x) { for (auto y : h(x)) { } }"],

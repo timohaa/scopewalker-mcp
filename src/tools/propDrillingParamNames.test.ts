@@ -20,6 +20,13 @@ const PY = "function_definition";
 const C_FN = "function_definition";
 
 const CASES: [string, SupportedLanguage, string, string, string[]][] = [
+  [
+    "omits blank Go parameters",
+    "go",
+    "package a\nfunc f(_ int, _ string) {}",
+    "function_declaration",
+    [],
+  ],
   ["omits Python *args and **kwargs", "python", `def m(a, *args, **kwargs):\n    pass`, PY, ["a"]],
   [
     "omits the bare * separator but keeps what follows",
