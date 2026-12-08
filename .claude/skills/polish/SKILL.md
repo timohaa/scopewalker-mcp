@@ -24,16 +24,16 @@ An assigned finding stays open until its owner returns a fix and verification or
 Use the Agent tool in this order. Wait for each step, except launch 4a/4b together
 and wait for both. Restrict 4a to source comments and 4b to documentation files.
 
-| Step | `subagent_type`          | Required result                                                                                 |
-|------|--------------------------|-------------------------------------------------------------------------------------------------|
-| 1    | `lint-type-format-fixer` | Fix lint, type, and formatting failures.                                                        |
-| 2    | `smart-test-fixer`       | Fix test failures. Pass step 1's verification so unchanged checks are not repeated.             |
-| 2b   | `test-quality-enforcer`  | Audit and prune the in-scope tests on step 2's green suite. Same scope as step 2.               |
-| 3    | `standards-enforcer`     | Resolve all actionable size, complexity, smell, prop-drilling, and dead-code findings in scope. |
-| 4a   | `comment-fixer`          | Resolve documentation findings in the assigned source files. Pass `full` only for full mode.    |
-| 4b   | `docs-reality-sync`      | Sync affected docs and workflow references, including `.agents/skills/` and `.codex/agents/`.   |
-| 5    | `agents-md-enforcer`     | Prune redundant instructions while preserving enforcement requirements and working entrypoints. |
-| 6    | `markdown-quality-fixer` | Fix Markdown lint and table formatting for all Markdown changed by the pipeline.                |
+| Step | `subagent_type`          | Required result                                                                                                   |
+|------|--------------------------|-------------------------------------------------------------------------------------------------------------------|
+| 1    | `lint-type-format-fixer` | Fix lint, type, and formatting failures.                                                                          |
+| 2    | `smart-test-fixer`       | Fix test failures. Pass step 1's verification so unchanged checks are not repeated.                               |
+| 2b   | `test-quality-enforcer`  | Audit and prune the in-scope tests on step 2's green suite. Same scope as step 2.                                 |
+| 3    | `standards-enforcer`     | Resolve all actionable size, complexity, smell, prop-drilling, and dead-code findings in scope.                   |
+| 4a   | `comment-fixer`          | Resolve documentation findings in the assigned source files. Pass `full` only for full mode.                      |
+| 4b   | `docs-reality-sync`      | Sync affected docs and workflow references, including `.agents/skills/`, `.agents/agents/`, and `.codex/agents/`. |
+| 5    | `agents-md-enforcer`     | Prune redundant instructions while preserving enforcement requirements and working entrypoints.                   |
+| 6    | `markdown-quality-fixer` | Fix Markdown lint and table formatting for all Markdown changed by the pipeline.                                  |
 
 Announce each step and summarize its result. Route fixable check/test failures back to
 the responsible fixer. Complete independent work when one finding is blocked, but carry

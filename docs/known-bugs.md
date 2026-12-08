@@ -39,7 +39,7 @@ See `docs/tools-health.md`.
 
 ### Symbol discovery stops at 500 nested AST levels
 
-**Tools:** `get_code_inventory`, `get_complexity_metrics`, `get_documentation_coverage`,
+**Tools:** `check_thresholds` (function pass), `get_code_inventory`, `get_complexity_metrics`, `get_documentation_coverage`,
 `get_functions`, `get_prop_drilling`, `find_dead_code`
 
 These tools' symbol-discovery walks stop descending beyond 500 nested AST levels.
