@@ -60,12 +60,17 @@ export const DECISION_TYPES = [
   "type_case", // Go type switch (default is default_case)
   "communication_case", // Go select (default is default_case)
   "when", // Ruby case/when (default is a plain else)
-  "in_clause", // Ruby 3 case/in
 ];
 
 // These node types represent both conditional arms and the default arm,
 // so each needs a discriminator rather than a list entry.
-export const CONDITIONAL_ARM_TYPES = ["case_statement", "switch_label", "case_clause", "match_arm"];
+export const CONDITIONAL_ARM_TYPES = [
+  "in_clause",
+  "case_statement",
+  "switch_label",
+  "case_clause",
+  "match_arm",
+];
 
 /**
  * Returns the only child of a pattern wrapper, ignoring parentheses. `(p)` is a group
@@ -73,7 +78,9 @@ export const CONDITIONAL_ARM_TYPES = ["case_statement", "switch_label", "case_cl
  * `(p, q)`) and a signed number (`-1`) have zero or several such children.
  */
 function soleOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
-  const operands = node.children.filter((child) => !["(", ")"].includes(child.type));
+  const operands = node.children.filter(
+    (child) => !child.isExtra && !["(", ")"].includes(child.type)
+  );
   return operands.length === 1 ? operands[0] : undefined;
 }
 
@@ -103,6 +110,14 @@ function isCountingPythonArm(node: Parser.SyntaxNode): boolean {
   return pattern !== undefined && !isIrrefutablePythonPattern(pattern);
 }
 
+/** Recognizes Rust wildcard patterns across grouping and alternatives. A guard adds operands. */
+function rustWildcard(node: Parser.SyntaxNode | undefined | null): boolean {
+  if (!node) return false;
+  if (node.type === "_") return true;
+  if (node.type === "or_pattern") return node.children.some(rustWildcard);
+  return ["match_pattern", "tuple_pattern"].includes(node.type) && rustWildcard(soleOperand(node));
+}
+
 /** Returns true for a real switch arm, false for its default/wildcard form. */
 function isCountingArm(node: Parser.SyntaxNode): boolean {
   // C and C++: `case 1:` carries a `value` field, `default:` does not. Counting
@@ -115,9 +130,10 @@ function isCountingArm(node: Parser.SyntaxNode): boolean {
 
   if (node.type === "case_clause") return isCountingPythonArm(node);
 
-  // Rust match_arm wraps a match_pattern. The catch-all `_` is an unnamed token, so
-  // the pattern node has zero named children exactly when the arm is `_ =>`.
-  return (node.childForFieldName("pattern")?.namedChildCount ?? 0) > 0;
+  const pattern = node.childForFieldName("pattern");
+  if (node.type === "in_clause")
+    return pattern?.text !== "_" || node.childForFieldName("guard") !== null;
+  return !rustWildcard(pattern);
 }
 
 /** Returns the decision-point increment for a single node. */
@@ -139,7 +155,7 @@ function getDecisionIncrement(node: Parser.SyntaxNode): number {
  * score the same as three sequential ones — and it does not suppress else-if,
  * which is a genuine predicate with its own edge.
  *
- * Deliberately uniform across all nine grammars rather than matching radon, which
+ * Deliberately uniform across all nine languages rather than matching radon, which
  * additionally charges for Python's `with`, `assert`, and comprehensions. Those
  * have no detectable counterpart in the other eight languages, so importing them
  * would make the same algorithm score higher in Python.

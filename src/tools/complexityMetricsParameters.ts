@@ -63,6 +63,7 @@ function countActualParameters(paramsNode: Parser.SyntaxNode, language: Supporte
       (c) => c.type !== "self_parameter" && c.childForFieldName("pattern")?.type !== "self"
     ).length;
 
+  if (language === "ruby") return children.filter((c) => c.type !== "hash_splat_nil").length;
   if (language === "java")
     return children.filter((child) => child.type !== "receiver_parameter").length;
   if (language === "typescript")

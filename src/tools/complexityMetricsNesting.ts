@@ -5,9 +5,10 @@ import type { SupportedLanguage } from "../types/index.js";
 import { isLetElse } from "./complexityMetricsBranches.js";
 import { isElseIf } from "./complexityMetricsElseIf.js";
 
-// The five names anonymous functions carry across the nine grammars.
 const ANONYMOUS_FUNCTION_TYPES = [
   "lambda_expression", // Java and C++ lambdas
+  "function_expression",
+  "generator_function",
   "arrow_function", // TypeScript and JavaScript arrows
   "lambda", // Python `lambda x:` and Ruby's stabby `->(x){}`
   "func_literal", // Go function literals
@@ -21,8 +22,6 @@ const ARGUMENT_LIST_TYPES = ["arguments", "argument_list"];
 // Rust models control flow as expressions; Ruby names its nodes after the
 // keyword. Ruby's two block forms are absent from this list on purpose and are
 // judged by isRubyBlock instead, which needs the language and the parent node.
-// Anonymous functions carry five names across the nine grammars and all five are
-// listed, so a callback nests the same amount whatever it is written in.
 // Exported so the grammar-name guard test can assert every entry still exists in
 // some installed grammar. A renamed node otherwise scores zero without an error.
 export const NESTING_TYPES = [
