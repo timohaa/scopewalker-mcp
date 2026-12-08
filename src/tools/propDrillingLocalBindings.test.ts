@@ -41,6 +41,8 @@ const SHADOWED: [string, SupportedLanguage, string][] = [
   ["Rust while let", "rust", "fn f(x: i32) { while let Some(x) = it.next() { g(x); } }"],
   ["Rust match arm", "rust", "fn f(x: i32) { match y { Some(x) if h(x) => g(x), _ => g(0) } }"],
   ["Go range", "go", go("for _, x := range xs { g(x) }")],
+  ["Go block variable", "go", go("{ var x int; g(x) }")],
+  ["Go block constant", "go", go("{ const x = 1; g(x) }")],
   ["Go select receive", "go", go("select { case x := <-ch: g(x) }")],
   ["Go type switch", "go", go("switch x := y.(type) { case int: g(x) }")],
   ["Go switch initializer", "go", go("switch x := h(); x { case 1: g(x) }")],
@@ -103,6 +105,7 @@ const SHADOWED: [string, SupportedLanguage, string][] = [
     java("new B() { void m() { for (int x : xs) g(x); } };"),
   ],
   ["Java field of an anonymous class", "java", java("new B() { int x; void m() { g(x); } };")],
+  ["Java resource in an anonymous class", "java", anon("try (R x = open()) { g(x); }")],
   ["Java instanceof pattern in an anonymous class", "java", anon("if (o instanceof Foo x) g(x);")],
   [
     "Java negated instanceof pattern in an anonymous class",
@@ -162,6 +165,7 @@ const FORWARDED: [string, SupportedLanguage, string][] = [
   ["Go switch initializer", "go", go("{ switch x := h(); x { case 1: g(1) }; g(x) }")],
   ["Go case clause", "go", go("{ switch y { case 1: x := 2; g(1) }; g(x) }")],
   ["Go range assignment", "go", go("if ok { for x = range xs { g(x) } }")],
+  ["Go type switch without an alias", "go", go("switch y.(type) { case int: g(x) }")],
   ["Python nested class attribute", "python", pyInner("class K:\n    x = 2\ng(x)")],
   [
     "Python class attribute read from a method",
@@ -214,4 +218,10 @@ const FORWARDED: [string, SupportedLanguage, string][] = [
 
 it.each(FORWARDED)("keeps the parameter visible after a %s", async (_case, language, code) => {
   expect(await forwardsX(language, code)).toBe(true);
+});
+
+it("keeps the outer parameter visible after a C++ lambda capture with no body", async () => {
+  const fn = await firstNodeOfType("void f(int x) { [x=0]; g(x); }", "cpp", "function_definition");
+  expect(fn.hasError).toBe(true);
+  expect(detectForwardedParameters(fn, ["x"], "cpp")).toEqual(["x"]);
 });
