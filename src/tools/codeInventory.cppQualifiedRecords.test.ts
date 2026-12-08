@@ -130,4 +130,20 @@ void ::Gadget::spin() {}
 
     expect(items.map((item) => item.name)).toEqual(["Widget", "Gadget", "::Widget::draw"]);
   });
+
+  it("resolves members through reopened and partially spelled inline namespaces", async () => {
+    const items = await inventoryItems(
+      "versions.cpp",
+      `namespace app {
+ inline namespace v1 { inline namespace detail {} }
+ namespace v1 { namespace detail { struct Widget {}; } }
+ void Widget::one() {}
+ void detail::Widget::two() {}
+ void v1::Widget::three() {}
+ void v1::detail::Widget::four() {}
+ void Missing::five() {}
+ }`
+    );
+    expect(items.map((i) => i.name)).toEqual(["Widget", "Missing::five"]);
+  });
 });

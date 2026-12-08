@@ -31,7 +31,7 @@ function entry(node: Node, visibility: MethodVisibility): Entry[] {
   ];
 }
 
-const MODIFIER_TYPES = ["if_modifier", "unless_modifier"];
+const MODIFIER_TYPES = ["if_modifier", "unless_modifier", "rescue_modifier"];
 
 /** Selects the body of each `when`, `in` and `else` clause of a case. */
 function caseBodies(node: Node): Node[] {
@@ -73,17 +73,18 @@ function classReceivers(node: Node): string[] {
 
 /** Applies a trailing visibility call to a preceding definition on its receiver. */
 function applyMarks(node: Node, entries: Entry[]): void {
-  const marks = readRetroactiveMarks(node, "ruby");
+  const marks = readRetroactiveMarks(node);
   if (marks) {
     const receivers =
       node.childForFieldName("method")?.text.endsWith("_class_method") === true
         ? classReceivers(node)
         : [""];
     for (const name of marks.names) {
-      const target = entries.findLast(
+      const targets = entries.filter(
         (e) => receivers.includes(e.receiver) && e.method.name === name
       );
-      if (target && !name.startsWith("_")) target.method.visibility = marks.visibility;
+      if (!name.startsWith("_"))
+        for (const target of targets) target.method.visibility = marks.visibility;
     }
   }
 }
@@ -92,7 +93,7 @@ function applyMarks(node: Node, entries: Entry[]): void {
 function definitions(node: Node, section: MethodVisibility): Entry[] {
   if (node.type === "method") return entry(node, section);
   if (node.type === "singleton_method") return entry(node, "public");
-  return readInlineVisibilityCall(node, "ruby").flatMap((inline) =>
+  return readInlineVisibilityCall(node).flatMap((inline) =>
     entry(inline.methodNode, inline.visibility)
   );
 }
@@ -108,9 +109,11 @@ export function rubyMembers(body: Node, initial: MethodVisibility = "public", de
     const guarded = MODIFIER_TYPES.includes(node.type) ? node.childForFieldName("body") : null;
     if (guarded) {
       entries.push(...definitions(guarded, section));
+      for (const branch of branchBodies(guarded))
+        entries.push(...rubyMembers(branch, section, depth + 1));
       continue;
     }
-    const marker = readSectionMarker(node, "ruby");
+    const marker = readSectionMarker(node);
     if (marker) {
       section = marker;
       continue;

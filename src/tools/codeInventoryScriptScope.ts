@@ -6,6 +6,7 @@ type Node = Parser.SyntaxNode;
 const functions =
   /^(arrow_function|method_definition|(?:generator_)?function(?:_declaration|_expression)?)$/;
 const blocks = new Set([
+  "class",
   "statement_block",
   "catch_clause",
   "for_statement",
@@ -56,7 +57,11 @@ function importedNames(node: Node): Node[] {
 /** Reads binding positions for the lexical declaration index. */
 function declaredNames(node: Node): Node[] {
   if (node.type === "variable_declarator") return boundNames(node.childForFieldName("name"));
-  if (["function_declaration", "generator_function_declaration"].includes(node.type))
+  if (
+    ["function_signature", "function_declaration", "generator_function_declaration"].includes(
+      node.type
+    )
+  )
     return boundNames(node.childForFieldName("name"));
   if (["class_declaration", "abstract_class_declaration", "enum_declaration"].includes(node.type))
     return typeDeclarationName(node);
@@ -107,6 +112,8 @@ function resolveScope(scopes: Map<number, Set<string>>, use: Node, name: string)
 export function scriptResolver(root: Node): (use: Node, name: string) => Node | undefined {
   const scopes = new Map<number, Set<string>>();
   walkNode(root, (node) => {
+    if (node.type === "class")
+      scopes.set(node.id, new Set(typeDeclarationName(node).map((n) => n.text)));
     if (functions.test(node.type)) {
       recordParameters(node, scopes);
       if (!node.type.endsWith("declaration")) return;

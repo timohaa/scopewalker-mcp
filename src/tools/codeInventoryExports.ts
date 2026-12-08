@@ -52,7 +52,7 @@ function isModuleExports(n: Parser.SyntaxNode | null): boolean {
   );
 }
 /** Identifies the CommonJS receiver from its assignment target. */
-function exportReceiver(node: Parser.SyntaxNode): string | undefined {
+export function exportReceiver(node: Parser.SyntaxNode): string | undefined {
   const target = node.childForFieldName("left");
   if (target?.type !== "member_expression") return;
   const object = target.childForFieldName("object");

@@ -19,6 +19,8 @@ export function hasCallableValue(node: Node): boolean {
 function fileBinding(declaration: Node): boolean {
   const blockScoped = declaration.type !== "variable_declaration";
   for (let parent = declaration.parent; parent; parent = parent.parent) {
+    if (parent.type === "statement_block" && parent.parent?.type === "ambient_declaration")
+      return false;
     if (parent.type === "program") return true;
     if (["export_statement", "ambient_declaration"].includes(parent.type)) continue;
     // `module` covers a TypeScript namespace (`internal_module`) and `declare module "x"`.

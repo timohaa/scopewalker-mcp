@@ -35,27 +35,13 @@ export function defaultSectionVisibility(
   return "public";
 }
 
-/**
- * Reads a marker that changes visibility for the members that follow it.
- *
- * C++ spells this `private:` as a sibling label; Ruby spells it as a bare
- * `private` with no arguments. Both govern position rather than a named target,
- * so callers apply the result to everything they see afterwards.
- */
-export function readSectionMarker(
-  node: Parser.SyntaxNode,
-  language: SupportedLanguage
-): MethodVisibility | null {
-  // The grammar keeps the trailing colon in a sibling node, so the label's own
-  // text is the bare keyword.
-  if ((language === "cpp" || language === "c") && node.type === "access_specifier") {
-    return VISIBILITY_KEYWORDS[node.text] ?? null;
-  }
+/** Reads a Ruby visibility section written as a bare keyword or an argument-free call. */
+export function readSectionMarker(node: Parser.SyntaxNode): MethodVisibility | null {
+  if (node.type === "identifier") return VISIBILITY_KEYWORDS[node.text] ?? null;
 
-  if (language === "ruby" && node.type === "identifier") {
-    return VISIBILITY_KEYWORDS[node.text] ?? null;
-  }
-
+  const call = readVisibilityCall(node);
+  if (call?.args.length === 0)
+    return VISIBILITY_KEYWORDS[node.childForFieldName("method")?.text ?? ""] ?? null;
   return null;
 }
 
@@ -71,11 +57,8 @@ export interface InlineVisibilityMethod {
  * The method is nested inside the call's `argument_list`, so it is not a direct
  * child of the class body and is invisible to a caller that only scans siblings.
  */
-export function readInlineVisibilityCall(
-  node: Parser.SyntaxNode,
-  language: SupportedLanguage
-): InlineVisibilityMethod[] {
-  const call = readVisibilityCall(node, language);
+export function readInlineVisibilityCall(node: Parser.SyntaxNode): InlineVisibilityMethod[] {
+  const call = readVisibilityCall(node);
   if (!call) return [];
 
   return call.args
@@ -97,33 +80,32 @@ function literalName(node: Parser.SyntaxNode): string[] {
   return content?.type === "string_content" && rest.length === 0 ? [content.text] : [];
 }
 
+/** Selects literal method-name nodes so reference counting can still visit computed array entries. */
+export function markedLiterals(arg: Parser.SyntaxNode): Parser.SyntaxNode[] {
+  const elements = ["array", "symbol_array", "string_array"].includes(arg.type)
+    ? arg.namedChildren
+    : [arg];
+  return elements.filter((element) => literalName(element).length > 0);
+}
+
 /**
  * Reads Ruby's `private :a, :b` form, which names methods already defined above
  * it. Names may also be strings or sit in an array: `private "a"`, `private %i[a b]`.
- * Callers can only apply these once the whole body has been read.
  */
-export function readRetroactiveMarks(
-  node: Parser.SyntaxNode,
-  language: SupportedLanguage
-): RetroactiveMarks | null {
-  const call = readVisibilityCall(node, language);
+export function readRetroactiveMarks(node: Parser.SyntaxNode): RetroactiveMarks | null {
+  const call = readVisibilityCall(node);
   if (!call) return null;
 
-  const names = call.args.flatMap((arg) =>
-    ["array", "symbol_array", "string_array"].includes(arg.type)
-      ? arg.namedChildren.flatMap(literalName)
-      : literalName(arg)
-  );
+  const names = call.args.flatMap(markedLiterals).flatMap(literalName);
 
   return names.length > 0 ? { names, visibility: call.visibility } : null;
 }
 
 /** Shared shape behind both Ruby argument forms: a visibility call and its arguments. */
 function readVisibilityCall(
-  node: Parser.SyntaxNode,
-  language: SupportedLanguage
+  node: Parser.SyntaxNode
 ): { visibility: MethodVisibility; args: Parser.SyntaxNode[] } | null {
-  if (language !== "ruby" || node.type !== "call") return null;
+  if (node.type !== "call") return null;
 
   const target = node.childForFieldName("receiver");
   if (target && target.type !== "self") return null;
@@ -132,5 +114,5 @@ function readVisibilityCall(
   if (visibility === undefined) return null;
 
   const argumentList = node.children.find((child) => child.type === "argument_list");
-  return argumentList ? { visibility, args: [...argumentList.namedChildren] } : null;
+  return { visibility, args: argumentList?.namedChildren ?? [] };
 }

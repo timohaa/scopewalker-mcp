@@ -1,5 +1,5 @@
 import type Parser from "tree-sitter";
-import { declaredFunction } from "../lib/functionNames.js";
+import { declaredFunction, declaredFunctions } from "../lib/functionNames.js";
 import type { InventoryItem, SupportedLanguage } from "../types/index.js";
 import { hasCallableValue } from "./codeInventoryBindings.js";
 
@@ -27,8 +27,7 @@ const METHOD_TYPES = [
 // constructors and destructors take `declaration` because they have no return type.
 const DECLARATION_TYPES = ["field_declaration", "declaration"];
 
-// Values that make a TS/JS class field a method: `handleClick = (e) => {}`.
-/** Checks whether a TS/JS class field binds a function rather than a value. */
+/** Checks whether a TS/JS class field binds a function rather than a value (`handleClick = (e) => {}`). */
 export function isFieldMethod(node: Parser.SyntaxNode): boolean {
   return (
     ["public_field_definition", "field_definition"].includes(node.type) && hasCallableValue(node)
@@ -67,51 +66,83 @@ export function extractMethodName(node: Parser.SyntaxNode): string | null {
   return null;
 }
 
-/** Unwraps a Python `decorated_definition` to the `def` or `class` it decorates. */
-function unwrapDecorated(node: Parser.SyntaxNode): Parser.SyntaxNode {
-  if (node.type !== "decorated_definition") return node;
-
-  const definition = node.children.find(
-    (child) => child.type === "function_definition" || child.type === "class_definition"
-  );
-  return definition ?? node;
+/** Reads the names of all methods declared together. */
+export function methodNames(node: Parser.SyntaxNode): string[] {
+  if (DECLARATION_TYPES.includes(node.type)) return declaredFunctions(node).map((fn) => fn.text);
+  const name = extractMethodName(node);
+  return name === null ? [] : [name];
 }
 
-/**
- * Lists the member nodes of a class body.
- *
- * Two grammars put a member somewhere other than directly under the body: Ruby
- * allows a `def` inside a conditional, and Python wraps a decorated `def` in a
- * `decorated_definition`.
- */
+const pythonContainers = new Set([
+  "block",
+  "decorated_definition",
+  "if_statement",
+  "elif_clause",
+  "else_clause",
+  "try_statement",
+  "except_clause",
+  "finally_clause",
+  "match_statement",
+  "case_clause",
+  "with_statement",
+  "for_statement",
+  "while_statement",
+]);
+
+/** Tests whether a class member shares the lexical scope of its enclosing container. */
+export function transparentMemberContainer(type: string): boolean {
+  return (
+    pythonContainers.has(type) || type === "template_declaration" || type.startsWith("preproc_")
+  );
+}
+
+/** Visits class-level statements, stopping at nested declarations. */
+function flattenMembers(node: Parser.SyntaxNode): Parser.SyntaxNode[] {
+  return transparentMemberContainer(node.type)
+    ? node.namedChildren.flatMap(flattenMembers)
+    : [node];
+}
+
+/** Lists class-body members through C++ declaration wrappers and Python compound statements. */
 export function bodyMembers(
   body: Parser.SyntaxNode,
   language: SupportedLanguage
 ): Parser.SyntaxNode[] {
-  if (language === "cpp") return body.namedChildren.map(unwrapTemplate);
-  if (language === "python") return body.children.map(unwrapDecorated);
+  if (language === "cpp" || language === "python")
+    return body.namedChildren.flatMap(flattenMembers);
   if (language === "typescript") return withoutOverloads(body.children);
 
   return [...body.children];
+}
+
+/** Distinguishes instance and static overload sets. */
+function overloadKey(member: Parser.SyntaxNode): string | null {
+  const name = extractMethodName(member);
+  return name === null
+    ? null
+    : `${member.children.some((c) => c.type === "static") ? "static" : "instance"}:${name}`;
 }
 
 /**
  * Keeps one member per overloaded TypeScript method.
  *
  * A signature is dropped when a later signature or the implementation declares
- * the same name, so `m(a: string): void; m(a: number): void; m(a) {}` lists `m`
+ * the same name and static modifier, so `m(a: string): void; m(a: number): void; m(a) {}` lists `m`
  * once, at its implementation.
  */
 function withoutOverloads(members: Parser.SyntaxNode[]): Parser.SyntaxNode[] {
   const lastDeclaration = new Map<string, number>();
   members.forEach((member, index) => {
-    if (!["method_signature", "method_definition"].includes(member.type)) return;
-    const name = extractMethodName(member);
+    if (
+      !["abstract_method_signature", "method_signature", "method_definition"].includes(member.type)
+    )
+      return;
+    const name = overloadKey(member);
     if (name !== null) lastDeclaration.set(name, index);
   });
   return members.filter((member, index) => {
-    if (member.type !== "method_signature") return true;
-    const name = extractMethodName(member);
+    if (!["method_signature", "abstract_method_signature"].includes(member.type)) return true;
+    const name = overloadKey(member);
     return name === null || lastDeclaration.get(name) === index;
   });
 }
@@ -156,10 +187,4 @@ export function dropOverloadSignatures(
     if (nodes.get(item)?.type !== "function_signature") return true;
     return lastDeclaration.get(keys.get(item) ?? "") === item;
   });
-}
-
-/** Reads the member declaration beneath C++ template parameter lists. */
-function unwrapTemplate(node: Parser.SyntaxNode): Parser.SyntaxNode {
-  while (node.type === "template_declaration" && node.lastNamedChild) node = node.lastNamedChild;
-  return node;
 }

@@ -29,14 +29,12 @@ export function isRecordDefinition(node: Parser.SyntaxNode): boolean {
 
 const RECORD_TYPES = ["class_specifier", "struct_specifier", "union_specifier"];
 
-/**
- * Reads the name of a record declared out of line or as a specialization:
- * `class Outer::Inner {}` or `class Box<int> {}`. Returns null for a plain name.
- */
-export function qualifiedRecordName(node: Parser.SyntaxNode): string | null {
-  if (!RECORD_TYPES.includes(node.type)) return null;
+/** Reads the declared record name, including qualified names and specializations. */
+export function recordName(node: Parser.SyntaxNode): string | null {
   const name = node.childForFieldName("name");
-  return name && ["qualified_identifier", "template_type"].includes(name.type) ? name.text : null;
+  // The C++ grammar recovers an unnamed enum with a user-defined base as ERROR(:) name.
+  if (!name || name.isMissing || name.previousNamedSibling?.text === ":") return null;
+  return name.text || null;
 }
 
 /** Splits a possibly qualified name into its segments, leaving out template arguments. */
@@ -48,9 +46,11 @@ function pathParts(node: Parser.SyntaxNode): string[] {
   // `namespace A::C` names two scopes.
   if (node.type === "nested_namespace_specifier") return node.namedChildren.flatMap(pathParts);
   if (node.type === "qualified_identifier") {
-    return [node.childForFieldName("scope"), node.childForFieldName("name")].flatMap((part) =>
+    const scope = node.childForFieldName("scope");
+    const parts = [scope, node.childForFieldName("name")].flatMap((part) =>
       part ? pathParts(part) : []
     );
+    return scope ? parts : ["", ...parts];
   }
   return [node.text];
 }
@@ -59,28 +59,64 @@ function pathParts(node: Parser.SyntaxNode): string[] {
 function enclosingScopes(node: Parser.SyntaxNode): string[] {
   const scopes: string[] = [];
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (parent.type === "namespace_definition" || RECORD_TYPES.includes(parent.type)) {
-      const name = parent.childForFieldName("name");
-      if (name) scopes.unshift(...pathParts(name));
-    }
+    if (parent.type !== "namespace_definition" && !RECORD_TYPES.includes(parent.type)) continue;
+    const name = parent.childForFieldName("name");
+    if (name) scopes.unshift(...pathParts(name));
   }
   return scopes;
 }
 
-/**
- * Collects the qualified name of every record the file defines.
- *
- * The tree is read instead of the inventory items because a record hidden as
- * private still owns its out-of-line members.
- */
-function recordOwners(root: Parser.SyntaxNode): Set<string> {
-  const owners = new Set<string>();
+interface Scope {
+  children: Map<string, Scope>;
+  inline: Set<Scope>;
+  record: boolean;
+}
+
+/** Looks up or creates one fully qualified scope. Reopened namespaces share the same entry. */
+function enterScope(parent: Scope, name: string): Scope {
+  const scope = parent.children.get(name) ?? {
+    children: new Map<string, Scope>(),
+    inline: new Set<Scope>(),
+    record: false,
+  };
+  parent.children.set(name, scope);
+  return scope;
+}
+
+/** Indexes record paths and the namespace edges that lookup can cross implicitly. */
+function recordOwners(root: Parser.SyntaxNode): Scope {
+  const tree: Scope = { children: new Map(), inline: new Set(), record: false };
   walkNode(root, (node) => {
-    if (!RECORD_TYPES.includes(node.type) || !isRecordDefinition(node)) return;
+    const inline =
+      node.type === "namespace_definition" && node.children.some((c) => c.type === "inline");
+    if (!inline && !(RECORD_TYPES.includes(node.type) && isRecordDefinition(node))) return;
     const name = node.childForFieldName("name");
-    if (name) owners.add([...enclosingScopes(node), ...pathParts(name)].join("::"));
+    if (!name) return;
+    const path = [...enclosingScopes(node), ...pathParts(name)];
+    const last = path.pop();
+    if (last === undefined) return;
+    const parent = path.reduce(enterScope, tree);
+    const child = enterScope(parent, last);
+    if (inline) parent.inline.add(child);
+    else child.record = true;
   });
-  return owners;
+  return tree;
+}
+
+/** Looks up a record without enumerating every spelling of its inline namespaces. */
+function hasOwner(tree: Scope, path: string[]): boolean {
+  let scopes = new Set([tree]);
+  for (const part of path) {
+    const next = new Set<Scope>();
+    for (const scope of scopes) {
+      // Set iteration also visits inline namespaces reached from an inline namespace.
+      for (const child of scope.inline) scopes.add(child);
+      const child = scope.children.get(part);
+      if (child) next.add(child);
+    }
+    scopes = next;
+  }
+  return [...scopes].some((scope) => scope.record);
 }
 
 /** Removes qualified definitions when their record is present in the same file. */
@@ -97,8 +133,9 @@ export function dropOutOfLineMembers(
     const name = declaredFunction(node)?.name;
     if (name?.type !== "qualified_identifier") return true;
     const scope = pathParts(name).slice(0, -1);
+    if (scope[0] === "") return !hasOwner(owners, scope.slice(1));
     const context = enclosingScopes(node);
-    while (context.length && !owners.has([...context, ...scope].join("::"))) context.pop();
-    return !owners.has([...context, ...scope].join("::"));
+    while (context.length && !hasOwner(owners, [...context, ...scope])) context.pop();
+    return !hasOwner(owners, [...context, ...scope]);
   });
 }

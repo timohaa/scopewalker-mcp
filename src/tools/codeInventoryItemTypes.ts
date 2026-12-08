@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import type { InventoryItem } from "../types/index.js";
 import { isRecordDefinition } from "./codeInventoryCpp.js";
+import { transparentMemberContainer } from "./codeInventoryMembers.js";
 
 /**
  * Classifies a Go type spec or alias by the shape it names.
@@ -52,12 +53,9 @@ const NODE_TYPE_MAP: Partial<Record<string, InventoryItem["type"]>> = {
 function isClassMember(node: Parser.SyntaxNode): boolean {
   if (node.type !== "function_definition") return false;
 
-  // A decorator wraps the def, so a decorated method sits one level further out.
-  let parent = node.parent?.type === "decorated_definition" ? node.parent.parent : node.parent;
-  while (parent?.type === "template_declaration") parent = parent.parent;
-  if (parent?.type === "field_declaration_list") return true;
-
-  return parent?.type === "block" && parent.parent?.type === "class_definition";
+  let parent = node.parent;
+  while (parent && transparentMemberContainer(parent.type)) parent = parent.parent;
+  return parent?.type === "field_declaration_list" || parent?.type === "class_definition";
 }
 
 /**
@@ -72,9 +70,8 @@ function isTraitMember(node: Parser.SyntaxNode): boolean {
 }
 
 /**
- * Classifies node types the shared NODE_TYPE_MAP cannot: those whose kind
- * depends on inspecting children (TS/JS bindings, Go type specs) or on
- * enclosing scope (Ruby module-level defs vs. class members).
+ * Classifies Go type specs and aliases, whose inventory kind depends on
+ * inspecting their underlying type rather than the node type alone.
  */
 function classifySpecialNodeType(node: Parser.SyntaxNode): InventoryItem["type"] | null {
   // Like const_spec, each Go type spec yields its own item, including grouped declarations.
