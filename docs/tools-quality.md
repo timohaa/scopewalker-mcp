@@ -32,7 +32,7 @@ Analyzes documentation coverage - identifies functions, classes, and methods mis
 
 In Rust, `//!` is an inner doc comment: it documents the module or crate it sits in, never the item that follows it. In C/C++, `//!` documents the declaration below it. A C/C++ trailing comment (`int x(); ///< ...` or `/**< ... */`) documents the function or member on its own line. Structs, classes, unions, and enum types require leading documentation. A `////` banner line is not documentation.
 
-A comment documents a declaration only when its last line is the line directly above the declaration's first line. Decorators, attributes, annotations and modifiers count as part of the declaration, so a comment above them still applies. So do a C++ `template <...>` line and an `extern "C"` prefix. A blank line, a comment that trails code on its line, or another declaration in between breaks the association. Consecutive comment lines directly above each other form one block.
+A comment documents a declaration only when its last line is the line directly above the declaration's first line. Decorators, attributes, annotations and modifiers count as part of the declaration, so a comment above them still applies. So do a C++ `template <...>` line and an `extern "C"` prefix. A blank line, a comment that trails code on its line, or another declaration in between breaks the association. Consecutive comment lines directly above each other form one block. TypeScript implementations also inherit JSDoc from adjacent overload signatures of the same function or method.
 
 **What counts as documentable:** functions (including `const fn = () => {}` in TS/JS and C/C++ prototypes in headers), classes (TS/JS, Python, Java, Ruby, and C/C++ `class`/`struct` bodies), and methods. Inline callback arrows are not counted. C/C++ member functions are reported as methods, including members declared without a body; plain data members are ignored. Go receiver methods (`func (p *Point) Reset()`) count as methods. Go `struct`/`interface` types and Rust `struct`/`trait`/`enum` are not currently treated as documentable classes.
 
@@ -76,11 +76,11 @@ A Ruby top-level `def` is typed as a function, and a `def` inside a class or mod
 
 `truncated` appears when undocumented items are limited (default limit: 20) and more items exist than returned.
 
+`files_analyzed` counts parsed files, including files with no counted symbols.
 `files_skipped` counts supported files the scan never parsed, almost always because they
 exceeded the 1 MB AST guard. `scan_complete` is `false` whenever any files were skipped.
-`coverage.percentage` covers only the symbols the scan did analyze: it ignores skipped
-files rather than crediting or penalizing them, and a scan that analyzed nothing reports
-`0`, not `100`.
+`coverage.percentage` covers the symbols counted in the parsed files. With zero counted
+symbols, a complete scan reports `100` and an incomplete scan reports `0`.
 
 **Example:**
 
@@ -97,7 +97,7 @@ files rather than crediting or penalizing them, and a scan that analyzed nothing
 
 Detects code smells like TODO, FIXME, HACK, XXX, BUG, UNUSED, and DEPRECATED comments, plus unsafe casts in TypeScript.
 
-**Note:** Comment-based smells use tree-sitter to avoid matches in string literals and code. The `unsafe_cast` smell detects TypeScript double casts through `unknown` or `any`. Examples include `x as unknown as T` and `x as any as T`. A parenthesized intermediate type, as in `x as (unknown) as T`, is detected too. JavaScript has no corresponding `as` expression.
+**Note:** Comment-based smells use tree-sitter to avoid matches in string literals and code. The `unsafe_cast` smell detects TypeScript double casts through `unknown` or `any`. Both assertion syntaxes count, including `x as unknown as T`, `<T><unknown>x`, and `(<any>x) as T`. A parenthesized intermediate type, as in `x as (unknown) as T`, is detected too. JavaScript has no corresponding `as` expression.
 
 **Marker rule:** a comment-based smell fires only on its marker's _form_, not the word anywhere in prose. It matches an uppercase, whole-word marker (`TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, `UNUSED`, `DEPRECATED`) optionally followed by `:`, `(`, or `-` (`TODO: x`, `TODO(name): x`, `FIXME - x`), or the lowercase form accepted only at the very start of a comment and only when immediately followed by `:` (`// todo: x`). Prose that merely contains the word (`a rounding bug`, `--no-xxx`) does not match either form. Inside a multi-line comment, the reported `line` is the marker's own line, not the comment's start line.
 
@@ -190,7 +190,7 @@ Detects parameter threading (prop drilling) by finding parameter names passed th
 | `exclude_common`  | boolean  | No       | Exclude common parameter names like `id`, `key`, `className` (default: false) |
 | `summary_only`    | boolean  | No       | Return only summary without per-parameter details (default: false)            |
 
-Each function contributes at most one unit of `forwarding_evidence` per parameter. Evidence includes a parameter or its member passed to a call or JSX attribute. JS option objects and spread copies count when supplied directly. Calls in callbacks count for the function whose parameter they capture. A standalone copy contributes no evidence.
+Each function contributes at most one unit of `forwarding_evidence` per parameter. Evidence includes a parameter or its member passed to a call or JSX attribute. JS option objects and spread copies count when supplied directly. So do Go variadic arguments, Python and Ruby splats, and Ruby block arguments such as `&callback`. Calls in callbacks count for the function whose parameter they capture. A standalone copy contributes no evidence.
 
 **Risk Levels:** Each threaded parameter is assigned a risk level (`high`, `medium`, `low`) based on occurrence count and forwarding evidence.
 
@@ -257,8 +257,13 @@ like any other class. It then counts every name-token
 occurrence across all scanned files and subtracts each candidate's own declaration. A candidate
 with zero remaining occurrences is unreferenced. String literals and symbols count as
 references, so reflection patterns like `getattr(o, "foo")`, `send(:foo)`, and `obj["foo"]` keep
-a name alive. Comments do not count, with one exception: Go's `//export name` and
+a name alive. Exporting a local binding with `export { f }` or `export default f` adds no usage.
+Without another reference, the binding appears in `unreferenced_exports`. Comments do not count, with one exception: Go's `//export name` and
 `//go:linkname name` directives count their named symbol as referenced.
+
+TypeScript, Java, and C++ methods with explicit `public` or `protected` access stay outside
+the private-method candidates, including names with a leading underscore. TypeScript abstract
+method signatures also stay outside the candidate set.
 
 **Visibility scope:**
 
@@ -297,8 +302,8 @@ finding moves to `unreferenced_exports`, because a skipped file could hold the m
   `wasm_bindgen`, `tauri::command`, `tokio::main`, `proc_macro`, `bench`, `ctor`) excludes the
   declaration.
 - Constructors, Ruby instance `initialize`, C++ destructors and operators, and Go/Rust blank constants are excluded. Ruby visibility declarations mark methods without referencing them. C++ template implementation files (.ipp, .inl, .tpp) have header scope. Java package-private instance methods in subclasses can override superclass hooks.
-- Language entry points and framework hooks: Go `main`, `init`, and
-  `Test`/`Benchmark`/`Example`/`Fuzz`-prefixed functions; Rust and C/C++ `main`; Python
+- Language entry points and framework hooks: Go package functions named `main` or `init` and
+  Go package functions starting with `Test`, `Benchmark`, `Example`, or `Fuzz`; Rust and C/C++ `main`; Python
   `test_`-prefixed functions, `Test`-prefixed classes, and dunder methods; Java serialization
   hooks (`readObject`, `writeObject`, `readResolve`, `writeReplace`, `readObjectNoData`,
   `finalize`).
@@ -310,8 +315,9 @@ finding moves to `unreferenced_exports`, because a skipped file could hold the m
   candidates, because none of them can override a base member. An unused `#private` method in
   a subclass is therefore reported.
 - Rust functions inside a `trait` or an `impl Trait for Type` block. They are dispatched through
-  the trait, so `Display::fmt` runs on every `{}` without its name at any call site. Inherent
-  `impl Type` methods remain candidates.
+  the trait, so `Display::fmt` runs on every `{}` without its name at any call site. An active
+  attribute on an enclosing impl or module also excludes its members. Rust foreign declarations
+  in `extern` blocks are excluded.
 - TypeScript ambient code: a `.d.ts`, `.d.mts` or `.d.cts` file yields no candidates, but it is still scanned for
   references, so a symbol used only from a declaration file is not reported. Any node under
   an `ambient_declaration` (`declare ...`) is also skipped. `files_scanned` counts `.d.ts`

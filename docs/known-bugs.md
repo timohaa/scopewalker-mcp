@@ -10,7 +10,7 @@ Entries fall into two categories:
 - **Limitations**: the tool is knowingly incomplete, and the behaviour is documented in
   `docs/tools-*.md`. This list collects those gaps in one place.
 
-The entries were verified against version 1.4.4.
+The entries were verified against version 1.4.5.
 
 ---
 
@@ -91,7 +91,9 @@ body, such as Qt's `Q_OBJECT`, can produce an `ERROR` node that swallows the nex
 A long class template can also be parsed as a function whose return type is the class. Such
 records are left out rather than reported, so coverage misses them.
 
-`typedef`, `using` aliases, and namespaces are not documentable symbols. Header/source
+Plain `typedef` and `using` aliases, and namespaces, are not documentable symbols; an
+anonymous record defined by a `typedef` (`typedef struct { ... } Point;`) counts under its
+typedef name. Header/source
 matching is by qualified name only, so unrelated functions with the same name in one scan,
 such as two programs' `main`, count once.
 

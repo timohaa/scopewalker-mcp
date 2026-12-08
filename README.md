@@ -211,12 +211,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [docs/pat
 
 The AST-based tools (everything except `get_line_counts`) parse:
 
-- TypeScript/JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`)
+- TypeScript/JavaScript (`.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`)
 - Python (`.py`)
 - Go (`.go`)
 - Rust (`.rs`)
 - Java (`.java`)
-- C/C++ (`.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`)
+- C/C++ (`.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.tpp`)
 - Ruby (`.rb`)
 
 `get_line_counts` runs through tokei, so it reports on every language tokei recognizes. See [docs/tools-overview.md](docs/tools-overview.md#supported-languages) for what is detected per language.

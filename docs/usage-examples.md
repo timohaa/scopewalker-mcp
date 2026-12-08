@@ -161,8 +161,8 @@ Use the mechanism documented by your coding tool and check that it loaded the in
 ### This Repository's Workflow Layout
 
 This repository keeps the workflow bodies in `.claude/`.
-Codex skills in `.agents/skills/` and agents in `.codex/agents/` load those shared files.
-Keep their descriptions and references synchronized. These entrypoint locations follow
+Codex skills in `.agents/skills/`, Codex agents in `.codex/agents/`, and Antigravity agents in `.agents/agents/` load those shared files.
+Keep their descriptions and references synchronized. Codex entrypoint locations follow
 OpenAI's [skills](https://learn.chatgpt.com/docs/build-skills) and
 [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) documentation.
 

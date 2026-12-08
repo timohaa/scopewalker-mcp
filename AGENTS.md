@@ -11,7 +11,7 @@ MCP server providing codebase analysis tools for AI assistants. Run `npm run che
 
 ## Code
 
-- Never silence a linter, type checker or test (`noqa`, `type: ignore`, `eslint-disable`, `@ts-ignore`, `skip`). Fix the cause, or stop and ask.
+- Never silence a linter, type checker or test (`eslint-disable`, `@ts-ignore`, `skip`). Fix the cause, or stop and ask.
   Exception: `@ts-expect-error` in a test that passes an invalid type on purpose.
 
 ## Before finishing
