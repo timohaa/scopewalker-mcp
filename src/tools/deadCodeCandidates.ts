@@ -1,14 +1,17 @@
 import type Parser from "tree-sitter";
 import { MAX_WALK_DEPTH } from "../lib/astWalker.js";
+import { cppMemberAccess } from "../lib/cppMemberAccess.js";
 import type {
   DeadCodeCandidate,
   DeadCodeSymbolType,
   InventoryItem,
-  MethodInfo,
+  MethodVisibility,
   SupportedLanguage,
 } from "../types/index.js";
+import { collectExportedNames } from "./codeInventoryExports.js";
 import { collectGoMethods } from "./codeInventoryGoMethods.js";
-import { extractItems } from "./codeInventoryHelpers.js";
+import { extractItems, extractMethodEntries } from "./codeInventoryHelpers.js";
+import { defaultSectionVisibility } from "./codeInventoryMemberVisibility.js";
 import { getJavaAccessModifier } from "./codeInventoryVisibility.js";
 import {
   hasBaseClass,
@@ -60,13 +63,13 @@ const NESTING_TYPES = new Set([
 /**
  * Checks for a subtree that can hold no candidate: a function body, a
  * TypeScript `declare` block that declares no code, a Java block, or a Rust
- * trait scope. Java type bodies are not `block` nodes, so any block the walk
- * reaches is an initializer whose declarations are local.
+ * trait or `extern` block. Java type bodies are not `block` nodes, so any block
+ * the walk reaches is an initializer whose declarations are local.
  */
 function isOpaqueSubtree(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
   if (NESTING_TYPES.has(node.type) || node.type === "ambient_declaration") return true;
   if (language === "java" && node.type === "block") return true;
-  return language === "rust" && isTraitScope(node);
+  return language === "rust" && (isTraitScope(node) || node.type === "foreign_mod_item");
 }
 
 /**
@@ -92,20 +95,18 @@ function walkDeclarations(
 
 /**
  * Reduces a declared name to the token its references are counted under.
- * Ruby's `valid?` is written `valid` at every call site, and a C++ out-of-line
- * definition (`Widget::resize`) names a member declared elsewhere, so it is
- * dropped rather than counted twice.
+ * Ruby tokenization maps `valid?` to `valid` and uses `Unused` for `Api::Unused`.
+ * C++ out-of-line definitions refer to members already declared by their owners.
  */
-function candidateKey(name: string): string | null {
-  if (name.includes("::")) return null;
-  return tokenize(name)[0] ?? null;
+function candidateKey(name: string, language: SupportedLanguage): string | null {
+  if ((language === "cpp" || language === "c") && name.includes("::")) return null;
+  return tokenize(language === "ruby" ? (name.split("::").at(-1) ?? name) : name)[0] ?? null;
 }
 
 interface FileContext {
   file: string;
   language: SupportedLanguage;
   scope: FileScope;
-  methodNodes: Map<MethodInfo, Parser.SyntaxNode>;
 }
 
 /** Builds a candidate unless the name has no token or a rule excludes the declaration. */
@@ -116,7 +117,7 @@ function makeCandidate(
   line: number,
   context: FileContext
 ): DeadCodeCandidate | null {
-  const key = candidateKey(name);
+  const key = candidateKey(name, context.language);
   if (key === null) return null;
   if (isExcludedDeclaration(node, name, context.language, type)) return null;
 
@@ -141,12 +142,12 @@ function makeCandidate(
  */
 function isBaseClassHook(
   node: Parser.SyntaxNode,
-  classNode: Parser.SyntaxNode,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  inherits: boolean
 ): boolean {
   if (language === "java") {
     return (
-      hasBaseClass(classNode, language) &&
+      inherits &&
       getJavaAccessModifier(node) === null &&
       node.children
         .find((child) => child.type === "modifiers")
@@ -154,25 +155,41 @@ function isBaseClassHook(
     );
   }
   if (node.children.some((child) => child.type === "override_modifier")) return true;
-  if (!hasBaseClass(classNode, language) || hasHashName(node)) return false;
+  if (!inherits || hasHashName(node)) return false;
   return !(language === "typescript" && hasPrivateModifier(node));
+}
+
+/** Checks for explicit or C++ default visible access that overrides underscore naming for reachability. */
+function hasVisibleAccess(
+  node: Parser.SyntaxNode,
+  language: SupportedLanguage,
+  defaultVisibility: MethodVisibility
+): boolean {
+  const access =
+    language === "cpp"
+      ? (cppMemberAccess(node) ?? defaultVisibility)
+      : language === "java"
+        ? getJavaAccessModifier(node)
+        : node.children.find((c) => c.type === "accessibility_modifier")?.text;
+  return access === "public" || access === "protected";
 }
 
 /** Collects a class's private methods, which nothing outside the class can reach. */
 function collectPrivateMethods(
   classNode: Parser.SyntaxNode,
-  methods: MethodInfo[],
   context: FileContext
 ): DeadCodeCandidate[] {
   const candidates: DeadCodeCandidate[] = [];
+  const defaultVisibility = defaultSectionVisibility(classNode, context.language);
+  const inherits = hasBaseClass(classNode, context.language);
 
-  for (const method of methods) {
+  for (const { method, node } of extractMethodEntries(classNode, context.language, true)) {
     if (method.visibility !== "private") continue;
-
-    // Without the node the annotation and hook rules cannot be applied, so the
-    // method is left out rather than reported on incomplete information.
-    const node = context.methodNodes.get(method);
-    if (!node || isBaseClassHook(node, classNode, context.language)) continue;
+    if (
+      hasVisibleAccess(node, context.language, defaultVisibility) ||
+      isBaseClassHook(node, context.language, inherits)
+    )
+      continue;
 
     const candidate = makeCandidate(node, method.name, "method", method.line, context);
     if (candidate) candidates.push(candidate);
@@ -192,7 +209,7 @@ function collectGoMethodCandidates(
     if (method.visibility !== "private") continue;
     if (isExcludedName(method.name, "go", "method")) continue;
 
-    const key = candidateKey(method.name);
+    const key = candidateKey(method.name, "go");
     if (key === null) continue;
 
     candidates.push({
@@ -219,7 +236,7 @@ function collectFromNode(
   if (candidate) into.push(candidate);
 
   if (item.type === "class" && item.methods) {
-    into.push(...collectPrivateMethods(node, item.methods, context));
+    into.push(...collectPrivateMethods(node, context));
   }
 }
 
@@ -232,6 +249,7 @@ function fileScopeOf(
   const isScript = language === "typescript" || language === "javascript";
   const isC = language === "c" || language === "cpp";
   return {
+    indirectExports: isScript ? collectExportedNames(root, language) : undefined,
     isModule: isScript && isModuleFile(root),
     isHeader: isC && isHeaderFile(relativePath),
   };
@@ -250,14 +268,13 @@ export function collectCandidates(
   const context: FileContext = {
     file: relativePath,
     language,
-    methodNodes: new Map(),
     scope: fileScopeOf(root, language, relativePath),
   };
 
   const candidates: DeadCodeCandidate[] = [];
 
   walkDeclarations(root, language, (node) => {
-    for (const item of extractItems(node, language, true, context.methodNodes))
+    for (const item of extractItems(node, language, true))
       collectFromNode(node, item, context, candidates);
   });
 

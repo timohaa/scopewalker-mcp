@@ -1,4 +1,5 @@
 import type Parser from "tree-sitter";
+import { declaratorChain } from "../lib/functionNames.js";
 import type { DeadCodeSymbolType, SupportedLanguage } from "../types/index.js";
 import { PYTHON_DUNDER, isTraitScope } from "./codeInventoryVisibility.js";
 import { implicitlyInvoked } from "./deadCodeImplicit.js";
@@ -49,7 +50,8 @@ export function isExcludedName(
   type: DeadCodeSymbolType
 ): boolean {
   // A blank declaration is compiled and checked but can never be referenced.
-  if ((language === "go" || language === "rust") && name === "_") return true;
+  if (name === "_" && ["go", "rust"].includes(language)) return true;
+  if (language === "go" && type !== "function") return false;
   if (ENTRY_POINT_NAMES[language]?.has(name) === true) return true;
   if (language === "go") return GO_TEST_NAME.test(name);
   if (language === "python") {
@@ -92,6 +94,15 @@ function hasActiveRustAttribute(node: Parser.SyntaxNode): boolean {
   return false;
 }
 
+/** Checks attributes that apply to every item in an impl or module. */
+function ancestorHasRustAttribute(node: Parser.SyntaxNode): boolean {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (["impl_item", "mod_item"].includes(parent.type) && hasActiveRustAttribute(parent))
+      return true;
+  }
+  return false;
+}
+
 /**
  * Checks for a TS/JS decorator on a class or member.
  *
@@ -119,7 +130,10 @@ function hasRubyMixin(classNode: Parser.SyntaxNode): boolean {
   const body = classNode.children.find((child) => child.type === "body_statement");
   if (!body) return false;
   return body.children.some(
-    (child) => child.type === "call" && RUBY_MIXIN_CALLS.has(child.children[0]?.text ?? "")
+    (child) =>
+      child.type === "call" &&
+      [undefined, "self"].includes(child.childForFieldName("receiver")?.type) &&
+      RUBY_MIXIN_CALLS.has(child.childForFieldName("method")?.text ?? "")
   );
 }
 
@@ -131,7 +145,14 @@ function hasRubyMixin(classNode: Parser.SyntaxNode): boolean {
  * so a subclass's private-looking method cannot be proven unused.
  */
 export function hasBaseClass(classNode: Parser.SyntaxNode, language: SupportedLanguage): boolean {
-  if (classNode.children.some((child) => HERITAGE_TYPES.has(child.type))) return true;
+  if (
+    classNode.children.some(
+      (child) =>
+        HERITAGE_TYPES.has(child.type) &&
+        (child.type !== "argument_list" || child.namedChildCount > 0)
+    )
+  )
+    return true;
   return language === "ruby" && hasRubyMixin(classNode);
 }
 
@@ -165,9 +186,12 @@ function holdsCAttribute(node: Parser.SyntaxNode): boolean {
  */
 function hasCAttribute(node: Parser.SyntaxNode): boolean {
   if (node.parent?.type === "declaration" && holdsCAttribute(node.parent)) return true;
-  for (let part: Parser.SyntaxNode | null = node; part; part = part.childForFieldName("declarator"))
-    if (holdsCAttribute(part)) return true;
-  return false;
+  return (
+    holdsCAttribute(node) ||
+    node
+      .childrenForFieldName("declarator")
+      .some((part) => declaratorChain(part).some(holdsCAttribute))
+  );
 }
 
 /**
@@ -186,7 +210,7 @@ function hasAnnotation(node: Parser.SyntaxNode, language: SupportedLanguage): bo
     case "java":
       return hasJavaAnnotation(node);
     case "rust":
-      return hasActiveRustAttribute(node);
+      return hasActiveRustAttribute(node) || ancestorHasRustAttribute(node);
     case "c":
     case "cpp":
       return hasCAttribute(node);
@@ -195,14 +219,9 @@ function hasAnnotation(node: Parser.SyntaxNode, language: SupportedLanguage): bo
   }
 }
 
-/**
- * Checks for a TypeScript function signature, which has no body to be dead.
- *
- * It is an overload of the implementation that follows it, or it declares a
- * function that other code provides.
- */
+/** Excludes TypeScript function signatures and abstract members that declare no implementation. */
 function isBodilessSignature(node: Parser.SyntaxNode): boolean {
-  return node.type === "function_signature";
+  return ["function_signature", "abstract_method_signature"].includes(node.type);
 }
 
 /** Checks whether a declaration must never be reported as dead. */

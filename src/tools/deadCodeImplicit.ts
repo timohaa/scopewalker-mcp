@@ -1,5 +1,5 @@
 import type Parser from "tree-sitter";
-import { declaredFunction } from "../lib/functionNames.js";
+import { declaratorChain, declaredFunction } from "../lib/functionNames.js";
 import type { SupportedLanguage } from "../types/index.js";
 import { declaringBody } from "./codeInventoryMembers.js";
 
@@ -12,14 +12,34 @@ export const JAVA_CONSTRUCTOR_TYPES = new Set([
 /** Identifies an in-class C++ constructor or destructor name in its declarator. */
 export function cppLifecycleName(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
   if (node.type !== "function_declarator") return null;
-  const name = node.childForFieldName("declarator");
+  const declarator = node.childForFieldName("declarator");
+  const name =
+    declarator?.type === "attributed_declarator" ? declaratorChain(declarator).at(-1) : declarator;
   if (name?.type === "destructor_name") return name;
   if (name?.type !== "identifier") return null;
+  return enclosingRecordName(node) === name.text ? name : null;
+}
+
+/** Reads the unqualified constructor name of a record around a declarator. */
+function enclosingRecordName(node: Parser.SyntaxNode): string | undefined {
   // A templated member sits under one `template_declaration` per parameter list.
-  let body = node.parent?.parent;
-  while (body?.type === "template_declaration") body = body.parent;
-  if (body?.type !== "field_declaration_list") return null;
-  return body.parent?.childForFieldName("name")?.text === name.text ? name : null;
+  let body = node.parent;
+  while (
+    body &&
+    [
+      "attributed_declarator",
+      "declaration",
+      "field_declaration",
+      "function_definition",
+      "template_declaration",
+    ].includes(body.type)
+  )
+    body = body.parent;
+  if (body?.type !== "field_declaration_list") return undefined;
+  let owner = body.parent?.childForFieldName("name");
+  while (owner && ["qualified_identifier", "template_type"].includes(owner.type))
+    owner = owner.childForFieldName("name");
+  return owner?.text;
 }
 
 // The node types that implement each kind of TypeScript overload signature.

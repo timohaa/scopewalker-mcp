@@ -72,7 +72,7 @@ async function scanFiles(scan: SourceScan): Promise<ScanResult> {
 
       // A declaration file describes code that lives elsewhere, so it declares
       // no candidate. Its names still reference the implementations they type.
-      if (/\.d\.[cm]?ts$/.test(fullPath)) continue;
+      if (/\.d\.[cm]?ts$/i.test(fullPath)) continue;
       candidates.push(...collectCandidates(tree.rootNode, language, relativePath, code));
     } catch {
       // One unparsable file must not abort the scan; it counts as skipped.

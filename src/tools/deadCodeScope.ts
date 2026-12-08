@@ -1,5 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeSymbolType, SupportedLanguage, SymbolScope } from "../types/index.js";
+import { exportReceiver } from "./codeInventoryExports.js";
+import { moduleDeclaration, scriptResolver } from "./codeInventoryScriptScope.js";
 import { getJavaAccessModifier, isExported } from "./codeInventoryVisibility.js";
 
 const GO_EXPORTED = /^\p{Lu}/u;
@@ -10,6 +12,7 @@ const HEADER_EXTENSION = /\.(?:h|hh|hpp|hxx|ipp|inl|tpp)$/i;
 export interface FileScope {
   /** TS/JS only: a module's non-exported names stay in the file; a script's are globals. */
   isModule: boolean;
+  indirectExports?: Set<string> | undefined;
   /** C/C++ only: a header is textually included, so even `static` and private members travel. */
   isHeader: boolean;
 }
@@ -26,17 +29,11 @@ export function isStaticDeclaration(node: Parser.SyntaxNode): boolean {
   );
 }
 
-/** Checks whether a TS/JS call node is a CommonJS `require(...)`. */
-function isRequireCall(node: Parser.SyntaxNode): boolean {
-  if (node.type !== "call_expression") return false;
-  const callee = node.children.find((child) => child.type === "identifier");
-  return callee?.text === "require";
-}
-
-/** Checks whether a TS/JS member expression writes to the CommonJS exports object. */
-function isExportsTarget(node: Parser.SyntaxNode): boolean {
-  if (node.type !== "member_expression") return false;
-  return node.text.startsWith("module.exports") || node.text.startsWith("exports.");
+/** Identifies the CommonJS binding used by an import call or export assignment. */
+function commonJsBinding(node: Parser.SyntaxNode): string | undefined {
+  if (node.type === "assignment_expression") return exportReceiver(node);
+  const callee = node.type === "call_expression" ? node.childForFieldName("function") : null;
+  return callee?.type === "identifier" && callee.text === "require" ? "require" : undefined;
 }
 
 /**
@@ -51,11 +48,13 @@ export function isModuleFile(root: Parser.SyntaxNode): boolean {
     if (child.type === "import_statement" || child.type === "export_statement") return true;
   }
 
+  const resolve = scriptResolver(root);
   const stack: Parser.SyntaxNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node) break;
-    if (isRequireCall(node) || isExportsTarget(node)) return true;
+    const binding = commonJsBinding(node);
+    if (binding !== undefined && !resolve(node, binding)) return true;
     for (const child of node.children) {
       stack.push(child);
     }
@@ -92,14 +91,14 @@ export function hasHashName(node: Parser.SyntaxNode): boolean {
 /**
  * Classifies how far a private method can be reached from.
  *
- * No language in the set confines a private method to its file. TypeScript
- * allows `obj["name"]()` past `private`, Java reflection reaches any member,
- * an underscore prefix is a convention in JS, Python and Ruby, Go declares
+ * Only a C/C++ private member defined outside a header is confined to its
+ * file; in a header, an out-of-line member definition in another translation
+ * unit can still call it. In the other languages, TypeScript allows
+ * `obj["name"]()` past `private`, Java reflection reaches any member, an
+ * underscore prefix is a convention in JS, Python and Ruby, Go declares
  * methods outside the type body, and Ruby lets a subclass or a reopened class
  * call a private method by name. Each of those references is a token the scan
- * counts, so the whole directory is needed before a miss means anything. A C++
- * private member is callable from any out-of-line member definition, which
- * may sit in a source file that includes the header.
+ * counts, so the whole directory is needed before a miss means anything.
  */
 function methodScope(language: SupportedLanguage, file: FileScope): SymbolScope {
   if (language === "c" || language === "cpp") return file.isHeader ? "public" : "local";
@@ -113,6 +112,7 @@ function scriptScope(
   language: SupportedLanguage,
   file: FileScope
 ): SymbolScope {
+  if (file.indirectExports?.has(name) === true && moduleDeclaration(node)) return "public";
   return file.isModule && !isExported(name, node, language) ? "local" : "public";
 }
 

@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
 import type { DeadCodeCandidate, DeadCodeItem, SupportedLanguage } from "../types/index.js";
-import { readRetroactiveMarks } from "./codeInventoryMemberVisibility.js";
+import { markedLiterals, readRetroactiveMarks } from "./codeInventoryMemberVisibility.js";
+import { scriptResolver } from "./codeInventoryScriptScope.js";
 import { cppLifecycleName, JAVA_CONSTRUCTOR_TYPES, tsOverloadName } from "./deadCodeImplicit.js";
 
 // Matches an identifier in any grammar: Unicode letters plus the `_`/`$` that
@@ -42,7 +43,7 @@ function isComment(node: Parser.SyntaxNode): boolean {
 function hasVisibilityMarks(node: Parser.SyntaxNode): boolean {
   if (node.type !== "argument_list") return false;
   const call = node.parent;
-  if (!call || !readRetroactiveMarks(call, "ruby")) return false;
+  if (!call || !readRetroactiveMarks(call)) return false;
   let owner = call.parent;
   const wrappers = [
     "body_statement",
@@ -75,13 +76,49 @@ function repeatedName(
 /** Omits names repeated by declarations while visiting their executable children. */
 function referenceChildren(
   node: Parser.SyntaxNode,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  ignored: Set<number>
 ): Parser.SyntaxNode[] {
   if (language === "ruby" && hasVisibilityMarks(node)) {
-    return node.children.filter((child) => child.type !== "simple_symbol");
+    for (const literal of node.namedChildren.flatMap(markedLiterals)) ignored.add(literal.id);
   }
   const name = repeatedName(node, language);
-  return name ? node.children.filter((child) => child.id !== name.id) : node.children;
+  if (name) ignored.add(name.id);
+  return node.children;
+}
+
+const TS_TYPE_DECLARATIONS = ["interface_declaration", "type_alias_declaration"];
+
+/** Collects top-level TypeScript type and interface names that same-file exports can name. */
+function topLevelTypeNames(root: Parser.SyntaxNode): Set<string> {
+  const names = new Set<string>();
+  for (const child of root.namedChildren) {
+    if (!TS_TYPE_DECLARATIONS.includes(child.type)) continue;
+    const name = child.childForFieldName("name");
+    if (name && !name.isMissing) names.add(name.text);
+  }
+  return names;
+}
+
+/** Identifies local names repeated by same-file export statements. */
+function localExportTokens(root: Parser.SyntaxNode): Set<number> {
+  const ignored = new Set<number>();
+  const resolve = scriptResolver(root);
+  const typeNames = topLevelTypeNames(root);
+  for (const statement of root.namedChildren) {
+    if (statement.type !== "export_statement" || statement.childForFieldName("source")) continue;
+    const value = statement.childForFieldName("value");
+    const clause = statement.namedChildren.find((c) => c.type === "export_clause");
+    const names = clause?.namedChildren.map((c) => c.childForFieldName("name")) ?? [value];
+    for (const name of names) {
+      if (
+        name?.type === "identifier" &&
+        (resolve(name, name.text)?.type === "program" || typeNames.has(name.text))
+      )
+        ignored.add(name.id);
+    }
+  }
+  return ignored;
 }
 
 /**
@@ -97,11 +134,15 @@ export function countOccurrences(
   counts: Map<string, number>,
   language: SupportedLanguage
 ): void {
+  const ignored = ["typescript", "javascript"].includes(language)
+    ? localExportTokens(root)
+    : new Set<number>();
   const stack: Parser.SyntaxNode[] = [root];
 
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node) break;
+    if (ignored.has(node.id)) continue;
 
     if (isComment(node)) {
       if (language === "go") countGoDirectives(node.text, counts);
@@ -115,7 +156,7 @@ export function countOccurrences(
       continue;
     }
 
-    for (const child of referenceChildren(node, language)) stack.push(child);
+    for (const child of referenceChildren(node, language, ignored)) stack.push(child);
   }
 }
 
@@ -124,7 +165,7 @@ export interface DeadCodeFindings {
   unreferencedExports: DeadCodeItem[];
 }
 
-/** Orders findings the way a reader scans a scan: file first, then line. */
+/** Orders findings by file first, then line. */
 function byLocation(a: DeadCodeItem, b: DeadCodeItem): number {
   return a.file.localeCompare(b.file) || a.line - b.line;
 }
