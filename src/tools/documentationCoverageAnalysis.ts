@@ -10,7 +10,7 @@ import { findDocAbove, hasTrailingDoc } from "./documentationCoverageAdjacency.j
 import { cSymbolKey, cVisibility, type CVisibility } from "./documentationCoverageCppScope.js";
 import { cFunctionVariant, cSignature } from "./documentationCoverageCppSignature.js";
 import { isCFamily, hasPythonDocstring } from "./documentationCoverageLanguageUtils.js";
-import { getDocumentableNode } from "./documentationCoverageNodeDetection.js";
+import { documentableTargets } from "./documentationCoverageNodeDetection.js";
 
 /** Configuration for building documentation coverage result. */
 export interface CoverageConfig {
@@ -27,6 +27,7 @@ export interface CoverageData {
   totalUndocumented: number;
   /** Supported files that were never parsed, so their symbols are in no total. */
   filesSkipped: number;
+  filesScanned: number;
 }
 
 /** One documentable symbol found in a file. */
@@ -79,19 +80,20 @@ export function analyzeFileDocumentation(options: FileAnalysisOptions): FileAnal
   const symbols: DocSymbol[] = [];
 
   walkNode(rootNode, (node) => {
-    const docTarget = getDocumentableNode(node);
-    if (!docTarget) return;
-
-    const { name, type, lineCount } = docTarget;
-    symbols.push({
-      item: { path: filePath, name, type, line: node.startPosition.row + 1, lines: lineCount },
-      documented: hasDocumentation(node, lines, language),
-      key: cFamily ? cSymbolKey(node, name, type === "class") : null,
-      visibility: cFamily ? cVisibility(node) : "external",
-      signature: language === "cpp" ? cSignature(node) : "",
-      variant: cFamily ? cFunctionVariant(node) : "",
-      definition: node.type === "function_definition",
-    });
+    for (const { target: docTarget, fn } of documentableTargets(node)) {
+      const { name, type, lineCount } = docTarget;
+      symbols.push({
+        item: { path: filePath, name, type, line: node.startPosition.row + 1, lines: lineCount },
+        documented: hasDocumentation(node, lines, language),
+        key: cFamily ? cSymbolKey(node, name, type === "class") : null,
+        visibility: cFamily ? cVisibility(node) : "external",
+        signature: language === "cpp" ? cSignature(node, fn) : "",
+        variant: cFamily ? cFunctionVariant(node, fn) : "",
+        definition:
+          node.type === "function_definition" &&
+          !node.children.some((c) => c.type === "pure_virtual_clause"),
+      });
+    }
   });
 
   return { symbols };
@@ -130,7 +132,7 @@ export function buildDocumentationCoverageResult(
     undocumented_items: summaryOnly ? [] : limitedItems,
     by_file: summaryOnly ? [] : byFile,
     summary: {
-      files_analyzed: byFile.length,
+      files_analyzed: data.filesScanned,
       files_skipped: filesSkipped,
       scan_complete: scanComplete,
       total_symbols: totalSymbols,

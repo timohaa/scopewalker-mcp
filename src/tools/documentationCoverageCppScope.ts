@@ -1,20 +1,10 @@
 import type Parser from "tree-sitter";
+import { cppMemberAccess } from "../lib/cppMemberAccess.js";
 import { isInsideRecordBody } from "./documentationCoverageClassification.js";
+import { typedefName } from "./documentationCoverageTypedef.js";
 
 /** C/C++ records that open a scope for the members declared inside them. */
 const RECORD_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
-
-/**
- * Reads a member's access from the last `public:`/`private:`/`protected:` label
- * above it. Members before any label take the record's default: `class` is
- * private, `struct` and `union` are public.
- */
-function memberAccess(member: Parser.SyntaxNode, body: Parser.SyntaxNode): string {
-  for (let sibling = member.previousSibling; sibling !== null; sibling = sibling.previousSibling) {
-    if (sibling.type === "access_specifier") return sibling.text;
-  }
-  return body.parent?.type === "class_specifier" ? "private" : "public";
-}
 
 /**
  * True when the node, or a record it is nested in, is a private member.
@@ -22,9 +12,20 @@ function memberAccess(member: Parser.SyntaxNode, body: Parser.SyntaxNode): strin
  */
 function isPrivateMember(node: Parser.SyntaxNode): boolean {
   for (let current: Parser.SyntaxNode | null = node; current !== null; current = current.parent) {
-    const parent = current.parent;
-    if (parent?.type !== "field_declaration_list") continue;
-    if (memberAccess(current, parent) === "private") return true;
+    const parent: Parser.SyntaxNode | null = current.parent;
+    if (
+      !parent ||
+      !(parent.type === "field_declaration_list" || parent.type.startsWith("preproc_"))
+    )
+      continue;
+    const access = cppMemberAccess(current);
+    if (access === "private") return true;
+    // Once this member is resolved, continue outside its record to check enclosing records.
+    let body: Parser.SyntaxNode | null = parent;
+    while (body?.type.startsWith("preproc_") === true) body = body.parent;
+    if (body?.type !== "field_declaration_list") continue;
+    if (access === null && body.parent?.type === "class_specifier") return true;
+    current = body;
   }
   return false;
 }
@@ -67,6 +68,7 @@ function splitScopes(name: string): string[] {
   let depth = 0;
   let start = 0;
   for (let index = 0; index < name.length; index++) {
+    if (index === start && /^\s*operator\b/.test(name.slice(start))) break;
     if (name[index] === "<") depth++;
     else if (name[index] === ">") depth = Math.max(0, depth - 1);
     else if (depth === 0 && name.startsWith("::", index)) {
@@ -84,12 +86,12 @@ function splitScopes(name: string): string[] {
  * Operator segments keep their angle brackets (`operator<<`).
  */
 function normalizeQualifiedName(name: string): string {
-  return splitScopes(name.replace(/\s+/g, "").replace(/^::/, ""))
+  return splitScopes(name.replace(/^::/, ""))
     .map((segment) => {
-      if (segment.startsWith("operator")) return segment;
+      if (/^\s*operator\b/.test(segment)) return segment.replace(/\s+/g, "");
       let stripped = segment;
       while (/<[^<>]*>/.test(stripped)) stripped = stripped.replace(/<[^<>]*>/g, "");
-      return stripped;
+      return stripped.replace(/\s+/g, "");
     })
     .join("::");
 }
@@ -99,8 +101,8 @@ function enclosingScopes(node: Parser.SyntaxNode): string[] {
   const scopes: string[] = [];
   for (let current = node.parent; current !== null; current = current.parent) {
     const isScope = current.type === "namespace_definition" || RECORD_TYPES.has(current.type);
-    const name = isScope ? current.childForFieldName("name") : null;
-    if (name !== null) scopes.unshift(name.text);
+    const name = isScope ? (current.childForFieldName("name")?.text ?? typedefName(current)) : null;
+    if (name !== null) scopes.unshift(name);
   }
   return scopes;
 }

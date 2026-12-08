@@ -44,10 +44,10 @@ function distinctVariants(copies: DocSymbol[]): DocSymbol[] {
  * definitions, whose variants differ are separate functions, so the overload
  * counts as many symbols as the larger of the two sets and reports that set.
  * The first copy's set wins a tie. C has no signatures, which pairs every
- * declaration of a name with its definitions. Records are not functions and
- * all stay.
+ * declaration of a name with its definitions. Repeated records contribute one copy.
  */
 function distinctOverloads(copies: DocSymbol[]): DocSymbol[] {
+  if (copies[0]?.item.type === "class") return copies.slice(0, 1);
   const functions = copies.filter((symbol) => symbol.item.type !== "class");
   const kept = new Set<DocSymbol>();
   for (const overload of groupBy(functions, (symbol) => symbol.signature).values()) {

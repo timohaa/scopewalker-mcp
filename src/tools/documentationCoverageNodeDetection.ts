@@ -1,6 +1,7 @@
 import type Parser from "tree-sitter";
-import { declaredFunction } from "../lib/functionNames.js";
+import { declaredFunction, declaredFunctions } from "../lib/functionNames.js";
 import { isInsideRecordBody } from "./documentationCoverageClassification.js";
+import { typedefName } from "./documentationCoverageTypedef.js";
 
 export interface DocumentableNode {
   name: string;
@@ -14,6 +15,7 @@ const FUNC_TYPES = [
   "function_definition",
   "function_item",
   "function_expression",
+  "generator_function",
 ];
 
 const CLASS_TYPES = [
@@ -70,15 +72,13 @@ const BINDABLE_FUNCTION_TYPES = ["arrow_function", "function_expression", "gener
 
 /** True for a class field whose value is a function (`handleClick = () => {}`). */
 function isFunctionValuedField(node: Parser.SyntaxNode): boolean {
-  return node.children.some(
-    (child) => child.type === "arrow_function" || child.type === "function_expression"
-  );
+  return BINDABLE_FUNCTION_TYPES.includes(node.childForFieldName("value")?.type ?? "");
 }
 
 /**
- * Classifies a plain function/method node by whether it sits inside a record
- * body, plus C/C++ prototypes, which are functions regardless of enclosure.
- * Ruby module bodies count as record bodies here, so their defs are methods.
+ * Classifies a plain function/method node or C/C++ prototype by whether it sits
+ * inside a record body. Ruby module bodies count as record bodies here, so their
+ * defs are methods.
  */
 function classifyFunctionOrPrototype(node: Parser.SyntaxNode): DocumentableType | null {
   if (RUBY_DEF_TYPES.includes(node.type) || FUNC_TYPES.includes(node.type)) {
@@ -100,9 +100,7 @@ function classifyFunctionOrPrototype(node: Parser.SyntaxNode): DocumentableType 
  */
 function classifyFieldOrSignature(node: Parser.SyntaxNode): DocumentableType | null {
   if (node.type === "field_declaration") {
-    return node.parent?.type === "field_declaration_list" && hasFunctionDeclarator(node)
-      ? "method"
-      : null;
+    return isInsideRecordBody(node) && hasFunctionDeclarator(node) ? "method" : null;
   }
 
   if (CLASS_FIELD_TYPES.includes(node.type)) {
@@ -171,7 +169,7 @@ function isExemptCppDeclaration(node: Parser.SyntaxNode): boolean {
 export function getDocumentableNode(node: Parser.SyntaxNode): DocumentableNode | null {
   // A class field reports its function value under the field's own name.
   if (
-    node.type === "function_expression" &&
+    BINDABLE_FUNCTION_TYPES.includes(node.type) &&
     node.parent !== null &&
     CLASS_FIELD_TYPES.includes(node.parent.type) &&
     node.parent.childForFieldName("value")?.id === node.id
@@ -191,43 +189,15 @@ export function getDocumentableNode(node: Parser.SyntaxNode): DocumentableNode |
   return { name, type, lineCount };
 }
 
-/** Declarators that turn a typedef's name into a pointer to, or an array of, its type. */
-const TYPEDEF_WRAPPERS = ["pointer_declarator", "array_declarator", "parenthesized_declarator"];
-
-/**
- * Reads the alias a typedef declarator introduces for the type itself, or for a
- * pointer to it or an array of it. A function declarator makes the type a return
- * type, which names no record.
- */
-function typedefAlias(declarator: Parser.SyntaxNode): string | null {
-  let current: Parser.SyntaxNode | null = declarator;
-  while (current !== null && TYPEDEF_WRAPPERS.includes(current.type)) {
-    current =
-      current.childForFieldName("declarator") ??
-      (current.type === "parenthesized_declarator" ? current.firstNamedChild : null);
-  }
-  return current?.type === "type_identifier" ? current.text : null;
-}
-
-/**
- * Names an anonymous C/C++ record after the typedef that defines it
- * (`typedef struct { ... } Point;`). A plain declarator names the record itself
- * and wins. Without one, the first pointer or array alias is the only name the
- * record has (`typedef struct { ... } *Handle;`). A record that is the type of a
- * variable or an anonymous member has no type name and stays uncounted.
- */
-function typedefName(node: Parser.SyntaxNode): string | null {
-  const parent = node.parent;
-  if (parent?.type !== "type_definition" || !C_RECORD_TYPES.includes(node.type)) return null;
-  if (parent.childForFieldName("type")?.id !== node.id) return null;
-  const declarators = parent.childrenForFieldName("declarator");
-  const plain = declarators.find((declarator) => declarator.type === "type_identifier");
-  if (plain) return plain.text;
-  for (const declarator of declarators) {
-    const alias = typedefAlias(declarator);
-    if (alias !== null) return alias;
-  }
-  return null;
+/** Expands a declaration into its individual coverage targets and function declarators. */
+export function documentableTargets(
+  node: Parser.SyntaxNode
+): { target: DocumentableNode; fn: Parser.SyntaxNode | null }[] {
+  const target = getDocumentableNode(node);
+  if (!target) return [];
+  const functions = declaredFunctions(node);
+  if (!functions.length) return [{ target, fn: null }];
+  return functions.map(({ text, fn }) => ({ target: { ...target, name: text }, fn }));
 }
 
 /** True for an arrow function, or a `function` or `function*` expression without a name. */
@@ -266,7 +236,7 @@ export function extractName(node: Parser.SyntaxNode): string | null {
   // methods with a field_identifier the scan below rejects, so `func (p *Point)
   // Name() string` used to yield the return type and `Reset()` nothing at all.
   // C/C++ declare no `name` field, leaving the declarator path below in charge.
-  const nameField = node.childForFieldName("name");
+  const nameField = node.childForFieldName("name") ?? node.childForFieldName("property");
   if (nameField) return nameField.text;
 
   // C/C++ nest the name inside declarators for prototypes (`declaration`,
@@ -277,16 +247,7 @@ export function extractName(node: Parser.SyntaxNode): string | null {
     return declaredFunction(node)?.text ?? null;
   }
 
-  for (const child of node.children) {
-    if (
-      child.type === "identifier" ||
-      child.type === "property_identifier" ||
-      child.type === "type_identifier" ||
-      child.type === "constant" // Ruby class/module names
-    ) {
-      return child.text;
-    }
-  }
-
-  return null;
+  // Ruby uses constant for a class or module name.
+  const identifiers = ["identifier", "property_identifier", "type_identifier", "constant"];
+  return node.children.find((child) => identifiers.includes(child.type))?.text ?? null;
 }

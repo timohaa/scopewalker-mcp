@@ -14,6 +14,7 @@ import {
  */
 const DECLARATION_WRAPPERS = new Set([
   "export_statement",
+  "ambient_declaration",
   "decorated_definition",
   "variable_declarator",
   "lexical_declaration",
@@ -59,12 +60,6 @@ const RUST_DOC_ATTRIBUTE = /^#\s*\[\s*doc\s*=/;
 function lastRow(node: Parser.SyntaxNode): number {
   const trimmed = node.text.replace(/\s+$/, "");
   return node.startPosition.row + (trimmed.split("\n").length - 1);
-}
-
-/** True when only whitespace precedes the node on its first line. */
-function startsOwnLine(node: Parser.SyntaxNode, lines: string[]): boolean {
-  const line = lines[node.startPosition.row] ?? "";
-  return line.slice(0, node.startPosition.column).trim() === "";
 }
 
 /**
@@ -113,12 +108,16 @@ function isWrappedBy(node: Parser.SyntaxNode, parent: Parser.SyntaxNode): boolea
       parent.namedChildren.find((child) => child.type === "variable_declarator")?.id === node.id
     );
   }
-  if (parent.type === "body_statement" && parent.startIndex === node.startIndex) return true;
+  if (
+    ["body_statement", "then", "do"].includes(parent.type) &&
+    parent.startIndex === node.startIndex
+  )
+    return true;
   if (C_DECLARATION_PREFIXES.has(parent.type)) return true;
   return DECLARATION_WRAPPERS.has(parent.type) && canWiden(node);
 }
 
-/** Climbs through wrappers that share the declaration's leading row. */
+/** Climbs through wrappers that belong to the same declaration. */
 function widenThroughWrappers(node: Parser.SyntaxNode): Parser.SyntaxNode {
   let current = node;
   while (current.parent !== null && isWrappedBy(current, current.parent)) {
@@ -159,7 +158,12 @@ function isAdjacentPrefix(node: Parser.SyntaxNode, row: number, lines: string[])
     const end = lastRow(node);
     return end === row || end === row - 1;
   }
-  return isCommentNode(node) && lastRow(node) === row - 1 && startsOwnLine(node, lines);
+  const line = lines[node.startPosition.row] ?? "";
+  return (
+    isCommentNode(node) &&
+    lastRow(node) === row - 1 &&
+    line.slice(0, node.startPosition.column).trim() === ""
+  );
 }
 
 /** Rust exposes doc-comment ownership directly in its grammar. */
@@ -170,13 +174,43 @@ function documentsFollowingItem(node: Parser.SyntaxNode, language: SupportedLang
   return isCommentNode(node) && isDocCommentText(node.text, language);
 }
 
+/** Matches an adjacent signature to the implementation, including exported overloads. */
+function matchingSignature(node: Parser.SyntaxNode, implementation: Parser.SyntaxNode): boolean {
+  const declaration =
+    node.type === "export_statement" ? node.childForFieldName("declaration") : node;
+  const type =
+    implementation.type === "method_definition" ? "method_signature" : "function_signature";
+  if (declaration?.type !== type) return false;
+  return (
+    declaration.childForFieldName("name")?.text ===
+      implementation.childForFieldName("name")?.text &&
+    declaration.children.some((c) => c.type === "static") ===
+      implementation.children.some((c) => c.type === "static")
+  );
+}
+
+/** Selects the sibling before a Ruby clause's first declaration or before the declaration itself. */
+function previousDocSibling(
+  declaration: Parser.SyntaxNode,
+  language: SupportedLanguage
+): Parser.SyntaxNode | null {
+  const parent = declaration.parent;
+  if (
+    language === "ruby" &&
+    parent &&
+    ["then", "do"].includes(parent.type) &&
+    parent.firstNamedChild?.id === declaration.id
+  )
+    return parent.previousNamedSibling;
+  return declaration.previousNamedSibling;
+}
+
 /**
  * Finds the comment block immediately above a declaration.
  *
- * A comment documents a declaration only when its last line is the line directly
- * above the declaration's first line, counting decorators and attributes as part
- * of the declaration. A blank line, a trailing comment on another statement's
- * line, or another declaration in between all break the association.
+ * A leading comment must end immediately above the declaration or its prefixes.
+ * For a TypeScript implementation, the search also considers matching overload
+ * signatures. An unrelated declaration ends the search.
  */
 export function findDocAbove(
   node: Parser.SyntaxNode,
@@ -185,11 +219,15 @@ export function findDocAbove(
 ): boolean {
   const declaration = widenThroughWrappers(node);
   let row = declaration.startPosition.row;
-  let sibling = declaration.previousSibling;
-  while (sibling !== null && isAdjacentPrefix(sibling, row, lines)) {
-    if (documentsFollowingItem(sibling, language)) return true;
+  const overloads =
+    language === "typescript" && ["function_declaration", "method_definition"].includes(node.type);
+  let sibling = previousDocSibling(declaration, language);
+  while (sibling !== null) {
+    if (isAdjacentPrefix(sibling, row, lines)) {
+      if (documentsFollowingItem(sibling, language)) return true;
+    } else if (!overloads || !matchingSignature(sibling, node)) return false;
     row = sibling.startPosition.row;
-    sibling = sibling.previousSibling;
+    sibling = sibling.previousNamedSibling;
   }
   return false;
 }

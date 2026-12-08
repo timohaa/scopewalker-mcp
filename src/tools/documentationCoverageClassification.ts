@@ -37,6 +37,8 @@ const FUNCTION_SCOPES = new Set([
   "function_definition",
   "function_item",
   "function_expression",
+  "generator_function",
+  "class_static_block",
   "arrow_function",
   "method_definition",
   "method_declaration",

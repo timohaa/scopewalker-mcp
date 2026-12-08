@@ -98,9 +98,11 @@ function typeTokens(node: Parser.SyntaxNode, ignored = new Set<number>()): strin
   return node.children.flatMap((child) => typeTokens(child, ignored));
 }
 
-/** Syntactic overload identity used only to resolve visibility. */
-export function cSignature(node: Parser.SyntaxNode): string {
-  const fn = declaredFunction(node)?.fn ?? null;
+/** Identifies a C++ overload when resolving access and pairing a declaration with its definition. */
+export function cSignature(
+  node: Parser.SyntaxNode,
+  fn = declaredFunction(node)?.fn ?? null
+): string {
   const parts =
     fn?.namedChildren.filter((child) =>
       ["parameter_list", "type_qualifier", "ref_qualifier"].includes(child.type)
@@ -116,13 +118,26 @@ export function cSignature(node: Parser.SyntaxNode): string {
  * same text both times. C functions get their parameter types here too, so C++
  * overloads in a header parsed as C stay apart.
  */
-export function cFunctionVariant(node: Parser.SyntaxNode): string {
-  const fn = declaredFunction(node)?.fn ?? null;
+export function cFunctionVariant(
+  node: Parser.SyntaxNode,
+  fn = declaredFunction(node)?.fn ?? null
+): string {
   const parameters = fn?.childForFieldName("parameters") ?? null;
   if (fn === null || parameters === null) return "";
   let outer = node;
   while (outer.parent?.type === "template_declaration") outer = outer.parent;
-  const before = outer.text.slice(0, fn.startIndex - outer.startIndex);
+  const declarators = node.childrenForFieldName("declarator");
+  const first = declarators[0];
+  const own = declarators.find(
+    (part) => part.startIndex <= fn.startIndex && part.endIndex >= fn.endIndex
+  );
+  const prefixEnd = first?.startIndex ?? fn.startIndex;
+  const before =
+    outer.text.slice(0, prefixEnd - outer.startIndex) +
+    outer.text.slice(
+      (own?.startIndex ?? prefixEnd) - outer.startIndex,
+      fn.startIndex - outer.startIndex
+    );
   const after = fn.text.slice(parameters.endIndex - fn.startIndex);
-  return `${cSignature(node)}${before} ${after}`.replace(/\s+/g, "");
+  return `${cSignature(node, fn)}${before} ${after}`.replace(/\s+/g, "");
 }
