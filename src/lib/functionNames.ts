@@ -18,6 +18,7 @@ const DECLARATOR_TYPES = [
   "pointer_declarator",
   "reference_declarator", // C++ `int &f()` and `int &&f()`
   "parenthesized_declarator",
+  "variadic_declarator",
   "array_declarator",
   "attributed_declarator",
 ];
@@ -156,7 +157,7 @@ export function extractFunctionName(node: Parser.SyntaxNode): string | null {
     if (declarator !== null) return extractDeclaratorName(declarator);
   }
 
-  // Every function node in the nine supported grammars either carries a `name`
+  // Every function node in the nine supported languages either carries a `name`
   // field or is one of the anonymous forms below, so no positional identifier
   // scan is needed — and a scan is what used to mistake an arrow's parameter for
   // its name.
@@ -166,17 +167,19 @@ export function extractFunctionName(node: Parser.SyntaxNode): string | null {
   return ASSIGNED_NAME_TYPES.includes(node.type) ? extractAssignedName(node) : null;
 }
 
+interface DeclaredFunction {
+  name: Parser.SyntaxNode;
+  fn: Parser.SyntaxNode;
+  text: string;
+}
+
 /**
  * Finds the declared name and its parameter-owning function declarator.
  *
  * `text` is the name to display. It differs from `name.text` for a conversion
  * operator, whose `fn` is an `abstract_function_declarator` inside the name node.
  */
-export function declaredFunction(
-  node: Parser.SyntaxNode
-): { name: Parser.SyntaxNode; fn: Parser.SyntaxNode; text: string } | null {
-  const root = node.childForFieldName("declarator");
-  if (!root) return null;
+function functionFromRoot(root: Parser.SyntaxNode): DeclaredFunction | null {
   const chain = declaratorChain(root);
   const name = chain.pop();
   if (!name) return null;
@@ -187,4 +190,17 @@ export function declaredFunction(
     (part) => !["parenthesized_declarator", "attributed_declarator"].includes(part.type)
   );
   return fn?.type === "function_declarator" ? { name, fn, text: name.text } : null;
+}
+
+/** Reads every callable declarator in a C/C++ declaration, in source order. */
+export function declaredFunctions(node: Parser.SyntaxNode): DeclaredFunction[] {
+  return node
+    .childrenForFieldName("declarator")
+    .map(functionFromRoot)
+    .filter((fn) => fn !== null);
+}
+
+/** Returns the first function declared by a node. */
+export function declaredFunction(node: Parser.SyntaxNode): DeclaredFunction | null {
+  return declaredFunctions(node)[0] ?? null;
 }

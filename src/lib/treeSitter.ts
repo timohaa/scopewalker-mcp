@@ -51,7 +51,7 @@ export interface FunctionLocation {
 // alone sends every C++ header to the C grammar, which then reports the class
 // keyword as a function and drops every member.
 const CPP_HEADER_MARKERS = [
-  /\bclass\s+\w+\s*[:{;]/, // class Foo {, class Foo;, class Foo : Base
+  /\bclass\b\s*(?:\[\[[^\]]*\]\]\s*)*\w+\s*(?:\[\[[^\]]*\]\]\s*)*(?:final\s*)?[:{;]/, // class Foo {, class Foo;, class Foo : Base
   /\bnamespace\s+\w+\s*\{/,
   /\bnamespace\s*\{/,
   /\btemplate\s*</,
@@ -63,7 +63,7 @@ const CPP_HEADER_MARKERS = [
 ];
 
 /**
- * Detects language from file extension, refining `.h` when the source is supplied.
+ * Detects parser grammar from file extension, refining `.h` when the source is supplied.
  *
  * `code` is optional so existing extension-only callers keep working; pass it
  * wherever the file has already been read, or every C++ header is parsed as C.
@@ -121,8 +121,9 @@ export async function getFunctions(code: string, grammar: GrammarId): Promise<Fu
 
   const tree = parser.parse(code);
   const functions: FunctionLocation[] = [];
+  const functionTypes = new Set(getFunctionNodeTypes(analysisLanguage(grammar)));
 
-  walkTree(tree.rootNode, analysisLanguage(grammar), functions);
+  walkTree(tree.rootNode, functionTypes, functions);
 
   return functions;
 }
@@ -130,7 +131,7 @@ export async function getFunctions(code: string, grammar: GrammarId): Promise<Fu
 /** Recursively traverses AST to find function nodes and extract their locations. */
 function walkTree(
   node: Parser.SyntaxNode,
-  language: SupportedLanguage,
+  functionTypes: Set<string>,
   functions: FunctionLocation[],
   depth = 0
 ): void {
@@ -138,7 +139,9 @@ function walkTree(
     return;
   }
 
-  if (isFunctionNode(node, language)) {
+  // Several grammars name a node after a keyword they also emit as a bare token,
+  // and a token match is never a real function.
+  if (node.isNamed && functionTypes.has(node.type)) {
     const name = extractFunctionName(node);
     functions.push({
       name: name ?? "<anonymous>",
@@ -150,18 +153,8 @@ function walkTree(
   }
 
   for (const child of node.children) {
-    walkTree(child, language, functions, depth + 1);
+    walkTree(child, functionTypes, functions, depth + 1);
   }
-}
-
-/** Checks if node type represents a function declaration in the given language. */
-function isFunctionNode(node: Parser.SyntaxNode, language: SupportedLanguage): boolean {
-  // Several grammars name a node after a keyword they also emit as a bare token,
-  // and a token match is never a real function.
-  if (!node.isNamed) return false;
-
-  const functionTypes = getFunctionNodeTypes(language);
-  return functionTypes.includes(node.type);
 }
 
 /**
