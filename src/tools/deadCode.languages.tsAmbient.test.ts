@@ -133,11 +133,11 @@ describe("find_dead_code - TypeScript ambient and overloaded functions", () => {
     ]);
   });
 
-  it("does not report the overload signatures of an unreferenced function", async () => {
+  it("reports only the implementation lines of unreferenced overloaded functions", async () => {
     const findings = await findingsOf(join(dir, "functions"));
     const lines = findings.filter((item) => item.file === "overloads.ts").map((item) => item.line);
 
-    expect(lines.filter((line) => [1, 2, 7, 8].includes(line))).toEqual([]);
+    expect(lines).toEqual([3, 9]);
   });
 });
 

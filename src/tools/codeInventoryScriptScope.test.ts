@@ -16,32 +16,37 @@ async function scopeTypeOfLastUse(source: string, name: string): Promise<string 
   return scriptResolver(root)(use, name)?.type;
 }
 
-it("resolves a use inside a for-of var loop to the loop, not the function parameter", async () => {
-  const source = "function outer(item) { for (var item of items) { send(item); } }";
-
-  expect(await scopeTypeOfLastUse(source, "item")).toBe("for_in_statement");
-});
-
-it("resolves a use after a for-of var loop to the enclosing function", async () => {
-  const source = "function outer() { for (var item of items) {} send(item); }";
-
-  expect(await scopeTypeOfLastUse(source, "item")).toBe("function_declaration");
-});
-
-it("leaves a use after a for-of const loop unresolved", async () => {
-  const source = "function outer() { for (const item of items) {} send(item); }";
-
-  expect(await scopeTypeOfLastUse(source, "item")).toBeUndefined();
-});
-
-it("resolves a var in a class static block to the block, not the enclosing function", async () => {
-  const source = "function outer(item) { class K { static { var item = 1; send(item); } } }";
-
-  expect(await scopeTypeOfLastUse(source, "item")).toBe("class_static_block");
-});
-
-it("resolves a named generator expression's own name to the generator", async () => {
-  const source = "function outer(next) { return function* next() { send(next); }; }";
-
-  expect(await scopeTypeOfLastUse(source, "next")).toBe("generator_function");
+it.each([
+  [
+    "resolves a use inside a for-of var loop to the loop, not the function parameter",
+    "function outer(item) { for (var item of items) { send(item); } }",
+    "item",
+    "for_in_statement",
+  ],
+  [
+    "resolves a use after a for-of var loop to the enclosing function",
+    "function outer() { for (var item of items) {} send(item); }",
+    "item",
+    "function_declaration",
+  ],
+  [
+    "leaves a use after a for-of const loop unresolved",
+    "function outer() { for (const item of items) {} send(item); }",
+    "item",
+    undefined,
+  ],
+  [
+    "resolves a var in a class static block to the block, not the enclosing function",
+    "function outer(item) { class K { static { var item = 1; send(item); } } }",
+    "item",
+    "class_static_block",
+  ],
+  [
+    "resolves a named generator expression's own name to the generator",
+    "function outer(next) { return function* next() { send(next); }; }",
+    "next",
+    "generator_function",
+  ],
+] as const)("%s", async (_label, source, name, expected) => {
+  expect(await scopeTypeOfLastUse(source, name)).toBe(expected);
 });

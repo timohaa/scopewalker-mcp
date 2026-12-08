@@ -128,11 +128,24 @@ describe("sorting behavior", () => {
     expect(filePaths).toEqual(["another.ts", "app.ts", "big.ts"]);
   });
 
-  it("sorts files by name correctly", async () => {
-    const response = await handler({ path: testDir, sort_by: "name" });
-    const result = parseContent(response) as FunctionLineCountsResult;
+  it("sorts files by name when sort_by is 'name'", async () => {
+    // testDir orders its files identically by lines_asc and by name, so this
+    // fixture puts the largest file in the middle of the alphabet.
+    const dir = await scratchFiles({
+      "beta.ts": "export function b() {\n  const x = 1;\n  const y = 2;\n  return x + y;\n}\n",
+      "alpha.ts": "export function a() {\n  return 1;\n}\n",
+      "gamma.ts": "export function g() {\n  const x = 1;\n  return x;\n}\n",
+    });
 
-    expect(result.files.map((f) => f.path)).toEqual(["another.ts", "app.ts", "big.ts"]);
+    const byName = parseContent(
+      await handler({ path: dir, sort_by: "name" })
+    ) as FunctionLineCountsResult;
+    const bySizeAsc = parseContent(
+      await handler({ path: dir, sort_by: "lines_asc" })
+    ) as FunctionLineCountsResult;
+
+    expect(byName.files.map((f) => f.path)).toEqual(["alpha.ts", "beta.ts", "gamma.ts"]);
+    expect(bySizeAsc.files.map((f) => f.path)).toEqual(["alpha.ts", "gamma.ts", "beta.ts"]);
   });
 });
 

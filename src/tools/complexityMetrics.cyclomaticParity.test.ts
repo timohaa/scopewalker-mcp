@@ -280,19 +280,17 @@ func outer() func(int) int {
 // The same logic in different languages must score the same. Every mismatch that
 // has ever shown up here was one grammar's node name silently scoring zero.
 describe("cyclomatic grammar parity", () => {
-  it("counts each switch arm and ignores the default in every grammar", async () => {
-    await expectParity("switch", SWITCH_SOURCES, 4);
-  });
-
-  it("counts nested loops without a nesting weight in every grammar", async () => {
-    await expectParity("loops", LOOP_SOURCES, 3);
-  });
-
-  it("counts the exception handler but not the finally clause", async () => {
-    await expectParity("try", TRY_SOURCES, 2);
-  });
-
-  it("treats anonymous functions as non-branches in every grammar", async () => {
-    await expectParity("anon", ANON_SOURCES, 1);
+  it.each([
+    [
+      "counts each switch arm and ignores the default in every grammar",
+      "switch",
+      SWITCH_SOURCES,
+      4,
+    ],
+    ["counts nested loops without a nesting weight in every grammar", "loops", LOOP_SOURCES, 3],
+    ["counts the exception handler but not the finally clause", "try", TRY_SOURCES, 2],
+    ["treats anonymous functions as non-branches in every grammar", "anon", ANON_SOURCES, 1],
+  ] as const)("%s", async (_label, name, sources, expected) => {
+    await expectParity(name, sources, expected);
   });
 });

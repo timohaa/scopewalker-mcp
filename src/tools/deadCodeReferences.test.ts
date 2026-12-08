@@ -23,46 +23,43 @@ it.each([
 });
 
 describe("deadCodeReferences - countOccurrences", () => {
-  it("counts a unicode identifier end to end", async () => {
-    const counts = await countIn("const café = 1;\n", "typescript");
-    expect(counts.get("café")).toBe(1);
-  });
-
-  it("counts a $-prefixed identifier end to end", async () => {
-    const counts = await countIn("const $foo = 1;\n", "typescript");
-    expect(counts.get("$foo")).toBe(1);
-  });
-
-  it("does not count a name that appears only in a comment", async () => {
-    const counts = await countIn("// mentionMe\nfunction other() {}\n", "typescript");
-    expect(counts.get("other")).toBe(1);
-    expect(counts.get("mentionMe")).toBeUndefined();
-  });
-
-  it("tokenizes the content of a string literal", async () => {
-    const counts = await countIn('const x = "hello";\n', "typescript");
-    expect(counts.get("hello")).toBe(1);
-  });
-
-  it("counts the symbol named by a Go //export directive", async () => {
-    const counts = await countIn("package sample\n\n//export someName\nfunc other() {}\n", "go");
-    expect(counts.get("someName")).toBe(1);
-  });
-
-  it("counts the symbol named by a Go //go:linkname directive", async () => {
-    const counts = await countIn(
+  it.each([
+    ["a unicode identifier end to end", "const café = 1;\n", "typescript", "café"],
+    ["a $-prefixed identifier end to end", "const $foo = 1;\n", "typescript", "$foo"],
+    ["the content of a string literal", 'const x = "hello";\n', "typescript", "hello"],
+    [
+      "the symbol named by a Go //export directive",
+      "package sample\n\n//export someName\nfunc other() {}\n",
+      "go",
+      "someName",
+    ],
+    [
+      "the symbol named by a Go //go:linkname directive",
       "package sample\n\n//go:linkname localName importpath.Symbol\nfunc other() {}\n",
-      "go"
-    );
-    expect(counts.get("localName")).toBe(1);
+      "go",
+      "localName",
+    ],
+  ] as const)("counts %s", async (_label, code, language, token) => {
+    const counts = await countIn(code, language);
+    expect(counts.get(token)).toBe(1);
   });
 
-  it("does not treat an ordinary Go comment as a directive", async () => {
-    const counts = await countIn(
+  it.each([
+    [
+      "a name that appears only in a TypeScript comment",
+      "// mentionMe\nfunction other() {}\n",
+      "typescript",
+      "mentionMe",
+    ],
+    [
+      "an ordinary Go comment as a directive",
       "package sample\n\n// mentionedOnly is unused\nfunc other() {}\n",
-      "go"
-    );
+      "go",
+      "mentionedOnly",
+    ],
+  ] as const)("does not count %s", async (_label, code, language, ignored) => {
+    const counts = await countIn(code, language);
     expect(counts.get("other")).toBe(1);
-    expect(counts.get("mentionedOnly")).toBeUndefined();
+    expect(counts.get(ignored)).toBeUndefined();
   });
 });

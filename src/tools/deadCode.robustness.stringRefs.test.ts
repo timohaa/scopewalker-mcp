@@ -3,16 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
-import type { DeadCodeItem, DeadCodeResult } from "../types/index.js";
+import type { DeadCodeResult } from "../types/index.js";
 import { registerDeadCodeTool } from "./deadCode.js";
 
 const handler = getToolHandler(registerDeadCodeTool, "find_dead_code");
 
-/** Runs the tool over a single file and returns both lists concatenated. */
-async function findingsOf(path: string): Promise<DeadCodeItem[]> {
+/** Runs the tool over a single file and returns the parsed result. */
+async function scanFile(path: string): Promise<DeadCodeResult> {
   const response = await handler({ path, limit: 100 });
-  const result = parseContent(response) as DeadCodeResult;
-  return [...result.dead_code, ...result.unreferenced_exports];
+  return parseContent(response) as DeadCodeResult;
 }
 
 /**
@@ -83,28 +82,16 @@ class Loader {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('counts a Python getattr(o, "name") string as a reference', async () => {
-    const findings = await findingsOf(join(dir, "getattr.py"));
-    expect(findings.some((item) => item.name === "helper")).toBe(false);
-  });
-
-  it("counts a Ruby send(:name) symbol as a reference", async () => {
-    const findings = await findingsOf(join(dir, "send.rb"));
-    expect(findings.some((item) => item.name === "target")).toBe(false);
-  });
-
-  it('counts a JS obj["name"] bracket access as a reference', async () => {
-    const findings = await findingsOf(join(dir, "bracket.ts"));
-    expect(findings.some((item) => item.name === "target")).toBe(false);
-  });
-
-  it("counts a Python __all__ string entry as a reference", async () => {
-    const findings = await findingsOf(join(dir, "dunderAll.py"));
-    expect(findings.some((item) => item.name === "target")).toBe(false);
-  });
-
-  it('counts a Java Class.forName("Name") string as a reference', async () => {
-    const findings = await findingsOf(join(dir, "Reflect.java"));
-    expect(findings.some((item) => item.name === "Widget")).toBe(false);
+  it.each([
+    ['a Python getattr(o, "name") string', "getattr.py", "helper"],
+    ["a Ruby send(:name) symbol", "send.rb", "target"],
+    ['a JS obj["name"] bracket access', "bracket.ts", "target"],
+    ["a Python __all__ string entry", "dunderAll.py", "target"],
+    ['a Java Class.forName("Name") string', "Reflect.java", "Widget"],
+  ] as const)("counts %s as a reference", async (_label, file, name) => {
+    const result = await scanFile(join(dir, file));
+    const findings = [...result.dead_code, ...result.unreferenced_exports];
+    expect(result.summary.symbols_checked).toBeGreaterThanOrEqual(1);
+    expect(findings.some((item) => item.name === name)).toBe(false);
   });
 });

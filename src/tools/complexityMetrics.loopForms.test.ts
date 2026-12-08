@@ -58,8 +58,9 @@ async function expectEquivalent(
 // from the node lists. Java for-each and C++ range-for are the idiomatic forms in
 // modern code, so a codebase written that way scored near zero on all its loops.
 describe("loop form parity", () => {
-  it("scores a Java for-each like a classic for", async () => {
-    await expectEquivalent(
+  it.each([
+    [
+      "scores a Java for-each like a classic for",
       { cognitive: 1, nesting: 1, cyclomatic: 2 },
       {
         file: "Each.java",
@@ -68,12 +69,10 @@ describe("loop form parity", () => {
       {
         file: "Classic.java",
         code: `class Classic {\n  void f(int n) {\n    for (int i = 0; i < n; i++) {\n      g(i);\n    }\n  }\n}\n`,
-      }
-    );
-  });
-
-  it("scores a C++ range-for like a classic for", async () => {
-    await expectEquivalent(
+      },
+    ],
+    [
+      "scores a C++ range-for like a classic for",
       { cognitive: 1, nesting: 1, cyclomatic: 2 },
       {
         file: "range.cpp",
@@ -82,12 +81,10 @@ describe("loop form parity", () => {
       {
         file: "classic.cpp",
         code: `void f(int n) {\n  for (int i = 0; i < n; i++) {\n    g(i);\n  }\n}\n`,
-      }
-    );
-  });
-
-  it("scores a do-while like a while", async () => {
-    await expectEquivalent(
+      },
+    ],
+    [
+      "scores a do-while like a while",
       { cognitive: 1, nesting: 1, cyclomatic: 2 },
       {
         file: "dowhile.ts",
@@ -96,12 +93,10 @@ describe("loop form parity", () => {
       {
         file: "while.ts",
         code: `function f(a: boolean): void {\n  while (a) {\n    x();\n  }\n}\n`,
-      }
-    );
-  });
-
-  it("scores a Ruby case/in like a case/when", async () => {
-    await expectEquivalent(
+      },
+    ],
+    [
+      "scores a Ruby case/in like a case/when",
       { cognitive: 1, nesting: 1, cyclomatic: 3 },
       {
         file: "casein.rb",
@@ -110,8 +105,10 @@ describe("loop form parity", () => {
       {
         file: "casewhen.rb",
         code: `def f(x)\n  case x\n  when 1 then 1\n  when 2 then 2\n  end\nend\n`,
-      }
-    );
+      },
+    ],
+  ])("%s", async (_label, expected, a, b) => {
+    await expectEquivalent(expected, a, b);
   });
 });
 

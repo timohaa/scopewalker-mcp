@@ -108,35 +108,40 @@ const c = (): number => 3;
 });
 
 describe("cyclomatic severity bands", () => {
-  it("leaves a function at the threshold unreported", async () => {
-    const file = await analyze("at-threshold.ts", fnWithDecisions("borderline", 9));
+  it.each([
+    ["leaves a function at the threshold unreported", "borderline", 9, 10, []],
+    [
+      "flags a function just over the threshold as high",
+      "busy",
+      10,
+      11,
+      [expect.objectContaining({ name: "busy", cyclomatic_complexity: 11, severity: "high" })],
+    ],
+    [
+      "keeps a function at the extreme boundary on high",
+      "heavy",
+      29,
+      30,
+      [expect.objectContaining({ name: "heavy", cyclomatic_complexity: 30, severity: "high" })],
+    ],
+    [
+      "flags a function past the extreme boundary",
+      "monster",
+      30,
+      31,
+      [
+        expect.objectContaining({
+          name: "monster",
+          cyclomatic_complexity: 31,
+          severity: "extreme",
+        }),
+      ],
+    ],
+  ])("%s", async (_label, name, decisions, expectedScore, expectedFunctions) => {
+    const file = await analyze(`${name}.ts`, fnWithDecisions(name, decisions));
 
-    expect(file.metrics.max_cyclomatic_complexity).toBe(10);
-    expect(file.functions).toEqual([]);
-  });
-
-  it("flags a function just over the threshold as high", async () => {
-    const file = await analyze("high.ts", fnWithDecisions("busy", 10));
-
-    expect(file.metrics.max_cyclomatic_complexity).toBe(11);
-    expect(file.functions).toHaveLength(1);
-    expect(file.functions[0]?.name).toBe("busy");
-    expect(file.functions[0]?.cyclomatic_complexity).toBe(11);
-    expect(file.functions[0]?.severity).toBe("high");
-  });
-
-  it("keeps a function at the extreme boundary on high", async () => {
-    const file = await analyze("at-extreme.ts", fnWithDecisions("heavy", 29));
-
-    expect(file.functions[0]?.cyclomatic_complexity).toBe(30);
-    expect(file.functions[0]?.severity).toBe("high");
-  });
-
-  it("flags a function past the extreme boundary", async () => {
-    const file = await analyze("extreme.ts", fnWithDecisions("monster", 30));
-
-    expect(file.functions[0]?.cyclomatic_complexity).toBe(31);
-    expect(file.functions[0]?.severity).toBe("extreme");
+    expect(file.metrics.max_cyclomatic_complexity).toBe(expectedScore);
+    expect(file.functions).toEqual(expectedFunctions);
   });
 });
 

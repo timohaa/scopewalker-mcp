@@ -57,11 +57,22 @@ describe("sorting and totals", () => {
     expect(result.summary.total_files).toBe(2);
   });
 
-  // helper.ts has 3 lines, main.ts has 8 lines
-  it.each(["name", "lines_asc"])("sorts by %s", async (sortBy) => {
-    const response = await handler({ path: testDir, sort_by: sortBy });
+  it.each([
+    ["lines_desc", ["large.ts", "alpha.ts", "small.ts"]],
+    ["lines_asc", ["small.ts", "alpha.ts", "large.ts"]],
+    ["name", ["alpha.ts", "large.ts", "small.ts"]],
+  ] as const)("sorts files by %s", async (sortBy, expected) => {
+    // alpha.ts (2 lines) sits between small.ts (1) and large.ts (3) so each sort order is distinct.
+    const dir = await realpath(
+      await scratchFiles({
+        "small.ts": "export const s = 1;\n",
+        "alpha.ts": "export const a = 1;\nexport const b = 2;\n",
+        "large.ts": "export const x = 1;\nexport const y = 2;\nexport const z = 3;\n",
+      })
+    );
+    const response = await handler({ path: dir, sort_by: sortBy });
     const result = parseContent(response) as LineCountsResult;
-    expect(result.files.map((f) => f.path)).toEqual(["helper.ts", "main.ts"]);
+    expect(result.files.map((f) => f.path)).toEqual(expected);
   });
 });
 

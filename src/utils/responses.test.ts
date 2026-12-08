@@ -38,14 +38,6 @@ describe("createSuccessResponse", () => {
     expect(parsed.files).toEqual(["a.ts", "b.ts"]);
   });
 
-  it("does not include _meta block when no options provided", () => {
-    const data = { files: ["a.ts"] };
-    const response = createSuccessResponse(data);
-    const parsed = JSON.parse(response.content[0]?.text ?? "") as { _meta?: unknown };
-
-    expect(parsed._meta).toBeUndefined();
-  });
-
   it("adds warning for large responses", () => {
     // Create a large data object (> 40k chars)
     const largeArray = Array.from({ length: 2000 }, (_, i) => ({

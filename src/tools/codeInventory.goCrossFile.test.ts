@@ -94,23 +94,6 @@ const methodNames = (item: InventoryItem | undefined): string[] =>
   (item?.methods ?? []).map((m) => m.name);
 
 describe("codeInventory - Go methods across files", () => {
-  it("attaches methods declared in a different file from their type", async () => {
-    const items = await inventoryByQualifiedName();
-
-    // Previously every one of these was dropped: the receiver had no match in
-    // its own file, so the method appeared nowhere in the output.
-    expect(methodNames(items.get("a/Point"))).toContain("Scale");
-    expect(methodNames(items.get("a/Config"))).toContain("Reload");
-  });
-
-  it("attaches both pointer and value receivers", async () => {
-    const items = await inventoryByQualifiedName();
-    const point = methodNames(items.get("a/Point"));
-
-    expect(point).toContain("Scale"); // func (p *Point)
-    expect(point).toContain("Value"); // func (p Point)
-  });
-
   it("attaches a generic receiver to its type", async () => {
     const items = await inventoryByQualifiedName();
     expect(methodNames(items.get("a/Stack"))).toContain("Push");
@@ -124,7 +107,7 @@ describe("codeInventory - Go methods across files", () => {
     expect(methodNames(items.get("b/Config"))).toEqual([]);
   });
 
-  it("orders methods by file then line, independent of walk order", async () => {
+  it("attaches cross-file pointer and value receivers in file-then-line order", async () => {
     const items = await inventoryByQualifiedName();
 
     // "methods.go" < "more_methods.go", so its methods come first; within a file,
