@@ -1,23 +1,19 @@
-import { rm, writeFile, mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it, beforeAll, afterAll } from "vitest";
+import { expect, it } from "vitest";
+import { scratchDir } from "../testUtils/scratchDir.js";
 import { getToolHandler, parseContent } from "../testUtils/toolTestHarness.js";
 import type { CodeSmellsResult } from "../types/index.js";
 import { registerCodeSmellsTool } from "./codeSmells.js";
 
 const handler = getToolHandler(registerCodeSmellsTool, "get_code_smells");
-let testDir: string;
-
-beforeAll(async () => {
-  testDir = await mkdtemp(join(tmpdir(), "scopewalker-smells-unsafe-test-"));
-});
-
-afterAll(async () => {
-  await rm(testDir, { recursive: true, force: true });
-});
-
 it.each([
+  [
+    "angle-bracket and mixed double assertions",
+    "angle.ts",
+    "const a = <T><unknown>x;\nconst b = <T>(x as unknown);\nconst c = (<any>x) as T;\nconst d = <T><string>x;",
+    [1, 2, 3],
+  ],
   [
     "each 'as unknown as' chain",
     "unsafe_casts.ts",
@@ -49,7 +45,7 @@ it.each([
     [],
   ],
 ])("get_code_smells reports %s as unsafe_cast", async (_case, file, code, lines) => {
-  const path = join(testDir, file);
+  const path = join(await scratchDir(), file);
   await writeFile(path, code);
 
   const result = parseContent(await handler({ path, types: ["unsafe_cast"] })) as CodeSmellsResult;
@@ -58,43 +54,26 @@ it.each([
   expect(result.summary.by_type.unsafe_cast).toBe(lines.length);
 });
 
-describe("get_code_smells - unsafe_cast detection - text handling", () => {
-  it("includes text when requested", async () => {
-    await writeFile(
-      join(testDir, "cast_with_text.ts"),
-      `const x = foo as unknown as Bar;
-`
-    );
+it.each([
+  ["includes text when requested", true, "const x = foo as unknown as Bar;"],
+  ["redacts text by default", undefined, "<redacted>"],
+])("get_code_smells %s for unsafe_cast", async (_label, includeText, expected) => {
+  const path = join(await scratchDir(), "cast_text.ts");
+  await writeFile(path, "const x = foo as unknown as Bar;\n");
 
-    const response = await handler({
-      path: join(testDir, "cast_with_text.ts"),
+  const result = parseContent(
+    await handler({
+      path,
       types: ["unsafe_cast"],
-      include_text: true,
-    });
-    const result = parseContent(response) as CodeSmellsResult;
+      ...(includeText === undefined ? {} : { include_text: includeText }),
+    })
+  ) as CodeSmellsResult;
 
-    expect(result.files[0]?.smells[0]?.text).toContain("as unknown as");
-  });
-
-  it("redacts text by default", async () => {
-    await writeFile(
-      join(testDir, "cast_redacted.ts"),
-      `const x = foo as unknown as Bar;
-`
-    );
-
-    const response = await handler({
-      path: join(testDir, "cast_redacted.ts"),
-      types: ["unsafe_cast"],
-    });
-    const result = parseContent(response) as CodeSmellsResult;
-
-    expect(result.files[0]?.smells[0]?.text).toBe("<redacted>");
-  });
+  expect(result.files[0]?.smells[0]?.text).toBe(expected);
 });
 
 it.each(["ts", "tsx"])("reports independent unsafe casts in %s", async (ext) => {
-  const path = join(testDir, "chains." + ext);
+  const path = join(await scratchDir(), "chains." + ext);
   await writeFile(
     path,
     [

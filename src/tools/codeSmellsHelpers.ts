@@ -113,10 +113,7 @@ interface DetectCodeSmellsOptions {
   includeText: boolean;
 }
 
-/**
- * Detects code-based smells using AST analysis.
- * Currently detects: unsafe_cast ("as unknown as" or "as any as" pattern in TypeScript)
- */
+/** Reports each requested unsafe cast with its source line and optional text. */
 async function detectCodeBasedSmells(options: DetectCodeSmellsOptions): Promise<CodeSmell[]> {
   const { content, grammar, filePath, typesToDetect, includeText } = options;
   const smells: CodeSmell[] = [];
@@ -144,20 +141,18 @@ interface UnsafeCastMatch {
   text: string;
 }
 
-/**
- * Finds "as unknown as" and "as any as" patterns in the AST.
- * Pattern: as_expression containing an "unknown" or "any" type, whose parent
- * is also an as_expression.
- */
+const assertions = ["as_expression", "type_assertion"];
+
+/** Finds nested TypeScript assertions through `any` or `unknown`, reporting overlapping pairs once. */
 function findUnsafeCasts(node: Parser.SyntaxNode, content: string): UnsafeCastMatch[] {
   const matches: UnsafeCastMatch[] = [];
 
   const overlapping = new Set<number>();
   const lines = content.split("\n");
   walkSubtree(node, (child) => {
-    if (child.type !== "as_expression") return true;
+    if (!assertions.includes(child.type)) return true;
     const inner = assertedOperand(child);
-    if (inner?.type !== "as_expression") return true;
+    if (!inner || !assertions.includes(inner.type)) return true;
     const target = assertedType(inner);
     if (target?.type !== "predefined_type" || !["any", "unknown"].includes(target.text))
       return true;
@@ -180,7 +175,8 @@ function findUnsafeCasts(node: Parser.SyntaxNode, content: string): UnsafeCastMa
 
 /** Unwraps expression parentheses, whose named children can also include comments. */
 function assertedOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
-  let operand = node.firstNamedChild ?? undefined;
+  let operand =
+    (node.type === "type_assertion" ? node.lastNamedChild : node.firstNamedChild) ?? undefined;
   while (operand?.type === "parenthesized_expression") {
     operand = operand.namedChildren.find((child) => !child.isExtra);
   }
@@ -189,7 +185,10 @@ function assertedOperand(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined
 
 /** Unwraps type parentheses around an assertion's target type (`x as (unknown)`). */
 function assertedType(node: Parser.SyntaxNode): Parser.SyntaxNode | undefined {
-  let type = node.lastNamedChild ?? undefined;
+  let type =
+    node.type === "type_assertion"
+      ? node.firstNamedChild?.namedChildren.find((c) => !c.isExtra)
+      : (node.lastNamedChild ?? undefined);
   while (type?.type === "parenthesized_type") {
     type = type.namedChildren.find((child) => !child.isExtra);
   }
