@@ -62,7 +62,17 @@ Or add to `~/.claude.json`:
 }
 ```
 
-See [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp) for details.
+To allow Scopewalker tool calls without prompts, add `"mcp__scopewalker-mcp__*"` to `permissions.allow` in `~/.claude/settings.json` (user-wide), `.claude/settings.json` (shared project), or `.claude/settings.local.json` (local project):
+
+```json
+{
+  "permissions": {
+    "allow": ["mcp__scopewalker-mcp__*"]
+  }
+}
+```
+
+See [Claude Code MCP](https://code.claude.com/docs/en/mcp) and [Claude Code permissions](https://code.claude.com/docs/en/permissions) for details.
 
 ### Claude Desktop
 
@@ -141,10 +151,19 @@ Add to `~/.gemini/config/mcp_config.json` (global) or
 }
 ```
 
-Use `/mcp` inside the prompt panel to check server status and reload the
-config.
+Use `/mcp` inside the prompt panel to check server status and reload the config.
 
-See [Antigravity CLI MCP documentation](https://antigravity.google/docs/cli/mcp) for details.
+To allow tool calls without prompts, run `/permissions` in `agy` (or open Settings > Permission Grants in Antigravity Desktop), pick the **Common** or **Global** scope, and add `mcp(scopewalker-mcp/*)` under **Allow**. Or add it to `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": ["mcp(scopewalker-mcp/*)"]
+  }
+}
+```
+
+See [Antigravity CLI MCP](https://antigravity.google/docs/cli/mcp) and [Antigravity permissions](https://antigravity.google/docs/permissions) for details.
 
 For Gemini CLI, add the same `mcpServers` configuration
 to `~/.gemini/settings.json`. See [Gemini CLI MCP documentation](https://geminicli.com/docs/tools/mcp-server/).
@@ -163,6 +182,15 @@ Or use the CLI:
 
 ```bash
 codex mcp add scopewalker-mcp -- npx -y scopewalker-mcp
+```
+
+To allow tool calls without prompts, add `default_tools_approval_mode = "approve"` under `[mcp_servers.scopewalker-mcp]` in `~/.codex/config.toml` (or `.codex/config.toml` for a trusted project):
+
+```toml
+[mcp_servers.scopewalker-mcp]
+command = "npx"
+args = ["-y", "scopewalker-mcp"]
+default_tools_approval_mode = "approve"
 ```
 
 See [Codex MCP documentation](https://developers.openai.com/codex/mcp/) for details.
