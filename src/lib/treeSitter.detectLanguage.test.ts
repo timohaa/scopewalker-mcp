@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { detectLanguage } from "./treeSitter.js";
+import { detectGrammar, detectLanguage } from "./treeSitter.js";
 
 it.each([
   ["foo.ts", "typescript"],
@@ -29,3 +29,10 @@ it.each([
 ])("detectLanguage(%s) returns %s", (file, expected) => {
   expect(detectLanguage(file)).toBe(expected);
 });
+
+it.each(["class Foo final", "class [[deprecated]] Foo", "class Foo [[attr]]"])(
+  "selects the C++ grammar for %s in a .h file",
+  (prefix) => {
+    expect(detectGrammar("api.h", prefix + " {};")).toBe("cpp");
+  }
+);

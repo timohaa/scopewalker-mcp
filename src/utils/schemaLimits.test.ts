@@ -8,31 +8,22 @@ import {
 } from "./schemaLimits.js";
 
 describe("boundedInt schemas", () => {
-  const cases = [
-    { name: "maxFilesSchema", schema: maxFilesSchema, ceiling: 10_000 },
-    { name: "maxDepthSchema", schema: maxDepthSchema, ceiling: 64 },
-    { name: "limitSchema", schema: limitSchema, ceiling: 5_000 },
-  ];
+  const schemas = [
+    ["maxFilesSchema", maxFilesSchema, 10_000],
+    ["maxDepthSchema", maxDepthSchema, 64],
+    ["limitSchema", limitSchema, 5_000],
+  ] as const;
 
-  for (const { name, schema, ceiling } of cases) {
-    describe(name, () => {
-      it("accepts an in-range value", () => {
-        expect(schema.safeParse(ceiling - 1).success).toBe(true);
-      });
-
-      it("accepts the ceiling itself", () => {
-        expect(schema.safeParse(ceiling).success).toBe(true);
-      });
-
-      it("rejects a value one above the ceiling", () => {
-        expect(schema.safeParse(ceiling + 1).success).toBe(false);
-      });
-
-      it("accepts undefined", () => {
-        expect(schema.safeParse(undefined).success).toBe(true);
-      });
-    });
-  }
+  it.each(
+    schemas.flatMap(([name, schema, ceiling]) => [
+      [name, "an in-range value", true, schema, ceiling - 1],
+      [name, "the ceiling itself", true, schema, ceiling],
+      [name, "a value one above the ceiling", false, schema, ceiling + 1],
+      [name, "undefined", true, schema, undefined],
+    ])
+  )("%s given %s accepts it: %s", (_name, _case, expected, schema, value) => {
+    expect(schema.safeParse(value).success).toBe(expected);
+  });
 });
 
 it.each([

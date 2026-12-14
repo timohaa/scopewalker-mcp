@@ -126,7 +126,7 @@ describe("filtering", () => {
 });
 
 describe("path handling", () => {
-  it("handles single file path", async () => {
+  it("scans only the given file when the path is a file", async () => {
     const response = await handler({ path: join(testDir, "sample.ts") });
     const result = parseContent(response) as CodeSmellsResult;
 
@@ -135,10 +135,12 @@ describe("path handling", () => {
     expect(result.files.length).toBe(1);
   });
 
-  it("handles invalid path gracefully", async () => {
+  it("rejects a nonexistent path with PATH_NOT_FOUND", async () => {
     const response = await handler({ path: "/nonexistent/path/to/file.ts" });
 
     expect(response.isError).toBe(true);
+    const failure = parseContent(response) as { error: { code: string } };
+    expect(failure.error.code).toBe("PATH_NOT_FOUND");
   });
 });
 

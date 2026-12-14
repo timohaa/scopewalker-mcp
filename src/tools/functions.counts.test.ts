@@ -99,7 +99,7 @@ describe("counting behavior", () => {
 });
 
 describe("path handling and filtering", () => {
-  it("handles single file path", async () => {
+  it("counts only the given file when the path is a file", async () => {
     const response = await handler({ path: join(testDir, "utils.ts") });
     const result = parseContent(response) as FunctionCountsResult;
 

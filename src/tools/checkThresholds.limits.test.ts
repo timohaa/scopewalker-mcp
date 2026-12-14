@@ -21,7 +21,7 @@ afterAll(async () => {
 });
 
 describe("single-file path handling", () => {
-  it("handles single file path", async () => {
+  it("checks file and function sizes of a single file path", async () => {
     const response = await handler({ path: join(testDir, "bigFunc.ts") });
     const result = parseContent(response) as CheckThresholdsResult;
 

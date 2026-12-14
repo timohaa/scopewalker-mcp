@@ -34,7 +34,8 @@ describe("createSuccessResponse", () => {
     };
 
     expect(parsed._meta.item_count).toBe(2);
-    expect(parsed._meta.response_size_chars).toBeGreaterThan(0);
+    // The size of the data as serialized, before _meta is added: {"files":["a.ts","b.ts"]}
+    expect(parsed._meta.response_size_chars).toBe(25);
     expect(parsed.files).toEqual(["a.ts", "b.ts"]);
   });
 

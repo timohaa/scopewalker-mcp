@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { firstNodeOfType } from "../testUtils/syntaxNodes.js";
-import { extractFunctionName } from "./functionNames.js";
+import { declaratorChain, extractFunctionName } from "./functionNames.js";
 
 /**
  * Branch coverage for the shared name extractor.
@@ -29,4 +29,13 @@ it.each([
 ])("names an arrow bound through %s", async (_case, code, expected) => {
   const fn = await firstNodeOfType(code, "typescript", "arrow_function");
   expect(extractFunctionName(fn)).toBe(expected);
+});
+
+it.each(["&&", "&"])("finds the binding of a %s reference parameter pack", async (ref) => {
+  const root = await firstNodeOfType(
+    `template<class... Ts> void f(Ts${ref}... args) {}`,
+    "cpp",
+    "reference_declarator"
+  );
+  expect(declaratorChain(root).at(-1)?.text).toBe("args");
 });

@@ -150,7 +150,7 @@ describe("output options", () => {
 });
 
 describe("edge cases", () => {
-  it("handles arrow functions without parameters", async () => {
+  it("counts a zero-parameter arrow without raising a parameter hotspot", async () => {
     const dir = await scratchFiles({
       "arrows.ts": `export const noParams = () => {
   return 42;
@@ -236,7 +236,7 @@ export const withParams = (a: number, b: number) => a + b;
     expect(nestingHotspots.map((h) => h.value)).toEqual([5, 5]);
   });
 
-  it("handles empty directory", async () => {
+  it("reports no files and no most complex file for an empty directory", async () => {
     const emptyDir = await scratchDir();
 
     const response = await handler({ path: emptyDir });

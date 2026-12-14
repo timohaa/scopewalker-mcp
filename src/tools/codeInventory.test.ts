@@ -129,7 +129,7 @@ describe("codeInventory tool", () => {
     expect(result.inventory[0]?.items.map((item) => item.name)).toEqual(["doubled", "named"]);
   });
 
-  it("handles single file path", async () => {
+  it("inventories only the given file when the path is a file", async () => {
     const response = await handler({ path: join(testDir, "service.ts") });
     const result = parseContent(response) as CodeInventoryResult;
 
@@ -159,7 +159,7 @@ describe("codeInventory tool", () => {
 });
 
 describe("codeInventory tool - filtering", () => {
-  it("handles files with only type exports", async () => {
+  it("lists type-only exports, reporting a type alias as an interface", async () => {
     // Create file with only type exports
     const dir = await scratchFiles({
       "types-only.ts": `export interface Config {

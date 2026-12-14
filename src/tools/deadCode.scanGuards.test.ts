@@ -8,7 +8,7 @@ import { registerDeadCodeTool } from "./deadCode.js";
 
 const handler = getToolHandler(registerDeadCodeTool, "find_dead_code");
 
-describe("find_dead_code - scan-size guards", () => {
+describe("find_dead_code - scan guards for declaration, deeply nested and oversized files", () => {
   let dir: string;
 
   beforeAll(async () => {

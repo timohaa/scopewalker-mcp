@@ -182,7 +182,7 @@ describe("summary_only mode", () => {
 });
 
 describe("path handling", () => {
-  it("handles single file path", async () => {
+  it("analyzes only the given file when the path is a file", async () => {
     const response = await handler({ path: join(testDir, "utils.ts") });
     const result = parseContent(response) as PropDrillingResult;
 
@@ -190,15 +190,17 @@ describe("path handling", () => {
     expect(result.summary.files_analyzed).toBe(1);
   });
 
-  it("handles invalid path gracefully", async () => {
+  it("rejects a nonexistent path with PATH_NOT_FOUND", async () => {
     const response = await handler({ path: "/nonexistent/path/to/file.ts" });
 
     expect(response.isError).toBe(true);
+    const failure = parseContent(response) as { error: { code: string } };
+    expect(failure.error.code).toBe("PATH_NOT_FOUND");
   });
 });
 
 describe("edge cases", () => {
-  it("handles empty directory", async () => {
+  it("reports no threaded parameters for an empty directory", async () => {
     const emptyDir = await scratchDir();
 
     const response = await handler({ path: emptyDir });
@@ -222,7 +224,7 @@ describe("edge cases", () => {
     expect(result.summary.files_analyzed).toBe(1);
   });
 
-  it("handles destructured props", async () => {
+  it("counts destructured props threaded through each component", async () => {
     const destructuredDir = await scratchFiles({
       "A.tsx": `function A({ sessionId, locale }: Props) { return B(sessionId, locale); }`,
       "B.tsx": `function B({ sessionId, locale }: Props) { return C(sessionId, locale); }`,

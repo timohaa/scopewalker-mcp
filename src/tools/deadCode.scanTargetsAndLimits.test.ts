@@ -80,7 +80,7 @@ afterAll(async () => {
  * Cases about the tool's plumbing (limits, paths, incomplete scans) rather than
  * how any one language's symbols are classified.
  */
-describe("find_dead_code - scan mechanics", () => {
+describe("find_dead_code - scan targets and limits", () => {
   it("applies limit to each list independently while summary counts the full lists", async () => {
     const response = await handler({ path: join(rootDir, "limit"), limit: 1 });
     const result = parseContent(response) as DeadCodeResult;
@@ -121,6 +121,8 @@ describe("find_dead_code - scan mechanics", () => {
   it("returns an error response for a path that does not exist", async () => {
     const response = await handler({ path: join(rootDir, "does-not-exist") });
     expect(response.isError).toBe(true);
+    const failure = parseContent(response) as { error: { code: string } };
+    expect(failure.error.code).toBe("PATH_NOT_FOUND");
   });
 
   it("marks the scan incomplete and withholds dead_code when max_files is smaller than the file count", async () => {

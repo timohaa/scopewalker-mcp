@@ -172,7 +172,7 @@ describe("filtering behavior", () => {
     expect(result.files.map((f) => f.path)).toEqual(["code.ts"]);
   });
 
-  it("handles extension filtering", async () => {
+  it("keeps only files matching the extensions filter", async () => {
     const dir = await scratchFiles({
       "kept.ts": "export function kept() {\n  return 1;\n}\n",
       "dropped.js": "function dropped() {\n  return 1;\n}\n",
