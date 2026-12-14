@@ -108,12 +108,11 @@ it("respects the filesystem's case handling for an allowed root", async () => {
       valid: true,
       resolvedPath: join(expectedRoot, "child.txt"),
     });
-    if (separateRoots) {
-      expect(await validatePath(project)).toMatchObject({
-        valid: false,
-        error: { error: { code: "PERMISSION_DENIED" } },
-      });
-    }
+    expect(await validatePath(project)).toMatchObject(
+      separateRoots
+        ? { valid: false, error: { error: { code: "PERMISSION_DENIED" } } }
+        : { valid: true, resolvedPath: project, allowedRoot: project }
+    );
   } finally {
     await rm(parent, { recursive: true, force: true });
   }
