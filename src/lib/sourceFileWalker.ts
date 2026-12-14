@@ -24,6 +24,8 @@ export interface SourceScan {
   isDirectory: boolean;
   /** Stop after this many files are yielded; undefined or non-positive means no cap. */
   maxFiles?: number | undefined;
+  /** The tool request's cancellation signal; the walk throws its reason once it fires. */
+  signal?: AbortSignal | undefined;
 }
 
 /** Reads a file's text, or returns null when it is oversized or unreadable. */
@@ -51,17 +53,24 @@ async function readIfWithinLimit(fullPath: string): Promise<string | null> {
  * `maxFiles` counts files yielded, not paths consumed, so a file with an
  * unsupported extension (a README) does not spend the budget. Being lazy, the
  * generator also stops reading once the caller has enough.
+ *
+ * A cancelled request makes the walk throw the signal's reason before the next
+ * file, so the caller's analysis stops instead of running for a discarded reply.
+ * The check runs before the loop too, so a scan of no files still honours it.
  */
 export async function* walkSourceFiles({
   filePaths,
   basePath,
   isDirectory,
   maxFiles,
+  signal,
 }: SourceScan): AsyncGenerator<SourceFile> {
   const capped = maxFiles !== undefined && maxFiles > 0;
   let yielded = 0;
+  signal?.throwIfAborted();
 
   for (const filePath of filePaths) {
+    signal?.throwIfAborted();
     if (capped && yielded >= maxFiles) return;
 
     const fullPath = isDirectory ? join(basePath, filePath) : filePath;

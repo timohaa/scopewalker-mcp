@@ -52,7 +52,7 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
       outputSchema: withResponseMeta(lineCountsResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -66,6 +66,7 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
         extensions: args.extensions,
         exclude: [...DEFAULT_IGNORE_PATTERNS, ...(args.ignore_patterns ?? [])],
         includeHidden: args.include_hidden,
+        signal,
       });
 
       if (!tokeiResult.success) {

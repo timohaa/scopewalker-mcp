@@ -1,0 +1,24 @@
+{
+  "TypeScript": {
+    "blanks": 7,
+    "code": 18,
+    "comments": 12,
+    "reports": [
+      { "stats": { "blanks": 7, "code": 18, "comments": 12, "blobs": {} }, "name": "./sample.ts" }
+    ],
+    "children": {},
+    "inaccurate": false
+  },
+  "Total": {
+    "blanks": 7,
+    "code": 18,
+    "comments": 12,
+    "reports": [],
+    "children": {
+      "TypeScript": [
+        { "stats": { "blanks": 7, "code": 18, "comments": 12, "blobs": {} }, "name": "./sample.ts" }
+      ]
+    },
+    "inaccurate": false
+  }
+}

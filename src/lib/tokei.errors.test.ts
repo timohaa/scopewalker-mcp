@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyze } from "./tokei.js";
 
@@ -91,6 +93,50 @@ describe("analyze - failure paths: spawn and parse errors", () => {
     if (!result.success) {
       expect(result.error.error.code).toBe("PARSE_ERROR");
     }
+  });
+});
+
+describe("analyze - cancellation", () => {
+  it("does not start tokei for a request that is already cancelled", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled before start");
+    controller.abort(reason);
+
+    await expect(
+      analyze(process.cwd(), { isDirectory: true, signal: controller.signal })
+    ).rejects.toBe(reason);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("kills a running tokei process when the request is cancelled", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled mid-scan");
+    const promise = analyze(process.cwd(), { isDirectory: true, signal: controller.signal });
+
+    controller.abort(reason);
+    fakeChild.emit("close", null, "SIGKILL");
+
+    await expect(promise).rejects.toBe(reason);
+    expect(fakeChild.kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("leaves a finished process alone when the signal fires later", async () => {
+    const controller = new AbortController();
+    const cwd = join(import.meta.dirname, "../__fixtures__");
+    const promise = analyze(cwd, { isDirectory: true, signal: controller.signal });
+    // Recorded with `tokei --output json ./sample.ts` from src/__fixtures__.
+    const recording = join(import.meta.dirname, "../../tests/fixtures/tokei/sample-ts.json");
+    fakeChild.stdout.emit("data", await readFile(recording));
+    fakeChild.emit("close", 0);
+
+    const result = await promise;
+    controller.abort();
+
+    expect(result).toMatchObject({
+      success: true,
+      data: { TypeScript: { code: 18, reports: [{ name: join(cwd, "sample.ts") }] } },
+    });
+    expect(fakeChild.kill).not.toHaveBeenCalled();
   });
 });
 

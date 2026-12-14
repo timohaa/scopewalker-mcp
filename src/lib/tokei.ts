@@ -62,6 +62,8 @@ export interface TokeiOptions {
   extensions?: string[] | undefined;
   exclude?: string[] | undefined;
   includeHidden?: boolean | undefined;
+  /** The tool request's cancellation signal; analyze kills tokei and throws its reason once it fires. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -169,7 +171,14 @@ export async function analyze(path: string, options: TokeiOptions): Promise<Toke
   const cwd = options.isDirectory ? path : dirname(path);
   const target = options.isDirectory ? "." : `./${basename(path)}`;
   const { cli, rules } = splitExcludes(options.exclude ?? []);
-  const result = await collectTokeiOutput(buildArgs(target, { ...options, exclude: cli }), cwd);
+  options.signal?.throwIfAborted();
+  const result = await collectTokeiOutput(
+    buildArgs(target, { ...options, exclude: cli }),
+    cwd,
+    options.signal
+  );
+  // A cancelled run was killed, so its outcome is not a scan failure to report.
+  options.signal?.throwIfAborted();
   const analysis = toAnalysisResult(result, path, cwd);
   if (analysis.success) {
     const extensions = normalizeExtensions(options.extensions);
@@ -194,6 +203,7 @@ export async function analyze(path: string, options: TokeiOptions): Promise<Toke
  * `findFiles` never lets a caller pattern reopen them.
  */
 function splitExcludes(exclude: string[]): { cli: string[]; rules: string[] } {
+  /** True for the server's built-in ignore patterns, which tokei always applies. */
   const isDefault = (pattern: string): boolean => DEFAULT_IGNORE_PATTERNS.includes(pattern);
   const custom = exclude.filter((pattern) => !isDefault(pattern));
   return custom.some((pattern) => pattern.startsWith("!"))

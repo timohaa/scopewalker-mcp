@@ -12,11 +12,16 @@ export interface ToolResponse {
   isError?: boolean;
 }
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResponse>;
+/** The part of the SDK's per-request context that tool handlers read. */
+export interface ToolCallExtra {
+  signal?: AbortSignal;
+}
+
+type ToolHandler = (args: Record<string, unknown>, extra?: ToolCallExtra) => Promise<ToolResponse>;
 
 /** A registered tool record from the SDK's private registry. */
 interface RegisteredToolRecord {
-  handler: (args: Record<string, unknown>, extra: Record<string, never>) => Promise<ToolResponse>;
+  handler: (args: Record<string, unknown>, extra: ToolCallExtra) => Promise<ToolResponse>;
 }
 
 /** Narrows an SDK registry entry to one holding a directly callable handler. */
@@ -46,7 +51,7 @@ export function getToolHandler(
     throw new Error(`Tool ${toolName} was not registered`);
   }
 
-  return (args) => tool.handler(args, {});
+  return (args, extra = {}) => tool.handler(args, extra);
 }
 
 /** Parses JSON content from a tool response; callers assert the result type they expect. */

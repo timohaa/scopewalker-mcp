@@ -75,7 +75,7 @@ export function registerFunctionsTool(server: McpServer, context: ToolContext): 
       outputSchema: withResponseMeta(functionsResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -86,7 +86,13 @@ export function registerFunctionsTool(server: McpServer, context: ToolContext): 
 
       const filePaths = await findScanFiles(pathValidation, args);
 
-      const scan = { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files };
+      const scan = {
+        filePaths,
+        basePath: resolvedPath,
+        isDirectory,
+        maxFiles: args.max_files,
+        signal,
+      };
       if (detail === "lines") {
         return handleLinesMode(scan, args);
       }

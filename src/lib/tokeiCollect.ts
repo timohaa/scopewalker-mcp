@@ -62,8 +62,15 @@ function findTokeiExecutable(): string | undefined {
  * ended (clean exit, ENOENT, spawn error, output-size guard, or timeout).
  * Does not throw; all outcomes are reported via the returned cause so the
  * caller can map them to a structured {@link TokeiAnalysisResult}.
+ *
+ * A cancelled request kills the process. The result then settles when the
+ * process closes, and the caller checks the signal before reading it.
  */
-export function collectTokeiOutput(args: string[], cwd: string): Promise<TokeiCollectResult> {
+export function collectTokeiOutput(
+  args: string[],
+  cwd: string,
+  signal?: AbortSignal
+): Promise<TokeiCollectResult> {
   return new Promise<TokeiCollectResult>((resolve) => {
     let settled = false;
     let stdoutBytes = 0;
@@ -85,6 +92,12 @@ export function collectTokeiOutput(args: string[], cwd: string): Promise<TokeiCo
     }, TIMEOUT_MS);
     timer.unref();
 
+    /** Kills the process when the tool request is cancelled. */
+    const cancel = (): void => {
+      child.kill("SIGKILL");
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+
     /**
      * Settles the promise with `result`, once. Node fires both "error" and
      * "close" on a failed spawn (e.g. ENOENT triggers "error" then "close"),
@@ -94,6 +107,7 @@ export function collectTokeiOutput(args: string[], cwd: string): Promise<TokeiCo
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
       resolve(result);
     };
 

@@ -75,7 +75,7 @@ export function registerPropDrillingTool(server: McpServer, context: ToolContext
       outputSchema: withResponseMeta(propDrillingResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -90,6 +90,7 @@ export function registerPropDrillingTool(server: McpServer, context: ToolContext
         basePath: resolvedPath,
         isDirectory,
         maxFiles: args.max_files,
+        signal,
       });
 
       const threaded = selectThreadedParameters(fileAnalyses, {

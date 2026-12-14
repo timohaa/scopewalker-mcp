@@ -57,7 +57,7 @@ export function registerDocumentationCoverageTool(server: McpServer, context: To
       outputSchema: withResponseMeta(documentationCoverageResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -68,7 +68,7 @@ export function registerDocumentationCoverageTool(server: McpServer, context: To
       const filePaths = await findScanFiles(pathValidation, args);
 
       const analysis = await analyzeCoverage(
-        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },
+        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files, signal },
         args.min_lines ?? 1
       );
 

@@ -70,7 +70,7 @@ export function registerComplexityMetricsTool(server: McpServer, context: ToolCo
       outputSchema: withResponseMeta(complexityMetricsResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -85,6 +85,7 @@ export function registerComplexityMetricsTool(server: McpServer, context: ToolCo
         basePath: resolvedPath,
         isDirectory,
         maxFiles: args.max_files,
+        signal,
       });
       const summary = calculateSummary(allFiles, functionStats);
 

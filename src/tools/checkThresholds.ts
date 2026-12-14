@@ -59,7 +59,7 @@ export function registerCheckThresholdsTool(server: McpServer, context: ToolCont
       outputSchema: withResponseMeta(checkThresholdsResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -75,6 +75,7 @@ export function registerCheckThresholdsTool(server: McpServer, context: ToolCont
         extensions: args.extensions,
         exclude: [...DEFAULT_IGNORE_PATTERNS, ...(args.ignore_patterns ?? [])],
         includeHidden: args.include_hidden,
+        signal,
       });
 
       if (!tokeiResult.success) {
@@ -101,7 +102,7 @@ export function registerCheckThresholdsTool(server: McpServer, context: ToolCont
           );
 
       const { oversizedFunctions, totalFunctions, filesSkipped } = await findOversizedFunctions(
-        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },
+        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files, signal },
         maxFunctionLines
       );
 

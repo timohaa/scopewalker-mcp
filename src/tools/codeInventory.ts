@@ -86,7 +86,7 @@ export function registerCodeInventoryTool(server: McpServer, context: ToolContex
       outputSchema: withResponseMeta(codeInventoryResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -97,7 +97,7 @@ export function registerCodeInventoryTool(server: McpServer, context: ToolContex
       const filePaths = await findScanFiles(pathValidation, args);
 
       let inventory = await analyzeInventory(
-        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files },
+        { filePaths, basePath: resolvedPath, isDirectory, maxFiles: args.max_files, signal },
         args.include_private ?? false
       );
 

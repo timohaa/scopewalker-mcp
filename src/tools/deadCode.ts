@@ -109,7 +109,7 @@ export function registerDeadCodeTool(server: McpServer, context: ToolContext): v
       outputSchema: withResponseMeta(deadCodeResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -124,6 +124,7 @@ export function registerDeadCodeTool(server: McpServer, context: ToolContext): v
         basePath: resolvedPath,
         isDirectory,
         maxFiles: args.max_files,
+        signal,
       });
       const scanComplete = scan.filesSkipped === 0;
 

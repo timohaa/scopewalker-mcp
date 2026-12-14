@@ -59,7 +59,7 @@ export function registerCodeSmellsTool(server: McpServer, context: ToolContext):
       outputSchema: withResponseMeta(codeSmellsResultSchema),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
+    async (args, { signal }) => {
       const pathValidation = await validatePath(args.path, await context.getClientRoots());
       if (!pathValidation.valid) {
         return createErrorResponse(pathValidation.error);
@@ -79,6 +79,7 @@ export function registerCodeSmellsTool(server: McpServer, context: ToolContext):
         basePath: resolvedPath,
         isDirectory,
         maxFiles: args.max_files,
+        signal,
       })) {
         totalFilesScanned++;
         const fileSmells = await processFileForSmells(
