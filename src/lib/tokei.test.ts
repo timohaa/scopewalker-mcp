@@ -23,6 +23,9 @@ beforeAll(async () => {
   await writeFile(join(testDir, "widget.jsx"), "export const Widget = () => <span />;\n");
   await writeFile(join(testDir, "util.ts"), "export const x: number = 1;\n");
   await writeFile(join(testDir, "main.zig"), "pub fn main() void {}\n");
+  await writeFile(join(testDir, "schema.proto"), 'syntax = "proto3";\n');
+  await writeFile(join(testDir, "gui.pyw"), "print(1)\n");
+  await writeFile(join(testDir, "build.gradle.kts"), "plugins {}\n");
   await writeFile(join(testDir, ".hidden.ts"), "export const hidden = 1;\n");
   await mkdir(join(testDir, "dist"));
   await mkdir(join(testDir, "vendor"));
@@ -38,8 +41,11 @@ describe("analyze - extension filtering", () => {
   it.each([
     ["tsx", "TSX", "component.tsx"],
     ["jsx", "JSX", "widget.jsx"],
-    // Unmapped extensions pass through, so only matching files are counted.
     ["zig", "Zig", "main.zig"],
+    // Extensions whose tokei language name differs from the extension itself.
+    ["proto", "Protocol Buffers", "schema.proto"],
+    ["pyw", "Python", "gui.pyw"],
+    ["kts", "Kotlin", "build.gradle.kts"],
   ])("counts only %s files, under tokei's %s language", async (extension, language, file) => {
     const result = await analyze(testDir, { isDirectory: true, extensions: [extension] });
     if (!result.success) throw new Error(JSON.stringify(result.error));

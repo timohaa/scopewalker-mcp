@@ -76,6 +76,23 @@ describe("violation detection", () => {
     expect(result.summary.files_checked).toBe(3);
     expect(result.summary.functions_checked).toBe(2);
   });
+
+  it("flags an oversized file whose tokei language name differs from its extension", async () => {
+    const dir = await realpath(
+      await scratchFiles({
+        "schema.proto": 'syntax = "proto3";\nmessage A {}\nmessage B {}\n',
+        "other.ts": "export const a = 1;\nexport const b = 2;\nexport const c = 3;\n",
+      })
+    );
+
+    const response = await handler({ path: dir, extensions: [".proto"], max_file_lines: 2 });
+    const result = parseContent(response) as CheckThresholdsResult;
+
+    expect(result.summary.files_checked).toBe(1);
+    expect(result.violations.oversized_files).toEqual([
+      { path: "schema.proto", lines: 3, exceeds_by: 1 },
+    ]);
+  });
 });
 
 describe("function-pass skip reporting (M10)", () => {

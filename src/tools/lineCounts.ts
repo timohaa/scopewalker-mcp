@@ -60,7 +60,6 @@ export function registerLineCountsTool(server: McpServer, context: ToolContext):
 
       const { resolvedPath, isDirectory } = pathValidation;
 
-      // The tokei adapter maps bare extensions (e.g. "ts") to CLI language names.
       const tokeiResult = await analyze(resolvedPath, {
         isDirectory,
         extensions: args.extensions,

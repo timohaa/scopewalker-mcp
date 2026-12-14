@@ -52,7 +52,7 @@ Include these rules in the shared policy or a linked enforcement reference:
 
 See [tool limits and supported languages](tools-overview.md) and
 [known limitations](known-bugs.md) before interpreting incomplete output.
-For example, unsupported extension filters can silently return nothing from tokei-backed tools.
+For example, an extension filter that tokei does not recognize returns an empty result from tokei-backed tools.
 
 ## Review Skill: Fail on Unresolved Findings
 

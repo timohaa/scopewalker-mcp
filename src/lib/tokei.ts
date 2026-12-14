@@ -66,86 +66,6 @@ export interface TokeiOptions {
   signal?: AbortSignal | undefined;
 }
 
-/**
- * Maps file extensions to tokei language names.
- * Tokei's -t flag expects language names (e.g., "TypeScript"), not extensions (e.g., "ts").
- */
-const EXTENSION_TO_LANGUAGE: Record<string, string> = {
-  ts: "TypeScript",
-  tsx: "TSX",
-  mts: "TypeScript",
-  cts: "TypeScript",
-  js: "JavaScript",
-  jsx: "JSX",
-  mjs: "JavaScript",
-  cjs: "JavaScript",
-  py: "Python",
-  go: "Go",
-  rs: "Rust",
-  java: "Java",
-  c: "C",
-  h: "C Header",
-  cpp: "C++",
-  cc: "C++",
-  cxx: "C++",
-  hpp: "C++ Header",
-  hh: "C++ Header",
-  hxx: "C++ Header",
-  ipp: "C++ Header",
-  inl: "C++ Header",
-  tpp: "C++",
-  rb: "Ruby",
-  php: "PHP",
-  cs: "C#",
-  swift: "Swift",
-  kt: "Kotlin",
-  scala: "Scala",
-  sh: "Shell",
-  bash: "Bash",
-  zsh: "Zsh",
-  json: "JSON",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  hcl: "HCL",
-  tf: "HCL",
-  tfvars: "HCL",
-  xml: "XML",
-  html: "HTML",
-  css: "CSS",
-  scss: "Sass",
-  sass: "Sass",
-  less: "Less",
-  md: "Markdown",
-  sql: "SQL",
-  lua: "Lua",
-  r: "R",
-  dart: "Dart",
-  ex: "Elixir",
-  exs: "Elixir",
-  erl: "Erlang",
-  hs: "Haskell",
-  ml: "OCaml",
-  fs: "F#",
-  fsx: "F#",
-  vue: "Vue",
-  svelte: "Svelte",
-};
-
-/**
- * Converts file extensions to tokei language names.
- * Unmapped extensions pass through unchanged as language names.
- */
-function extensionsToLanguages(extensions: string[]): string[] {
-  const languages = new Set<string>();
-  for (const ext of extensions) {
-    // Tokei's -t matching is case-insensitive, so "zig" matches its "Zig" language;
-    // an unrecognized name yields an empty result.
-    languages.add(EXTENSION_TO_LANGUAGE[ext.toLowerCase()] ?? ext);
-  }
-  return Array.from(languages);
-}
-
 export interface TokeiResult {
   success: true;
   data: TokeiOutput;
@@ -181,6 +101,7 @@ export async function analyze(path: string, options: TokeiOptions): Promise<Toke
   options.signal?.throwIfAborted();
   const analysis = toAnalysisResult(result, path, cwd);
   if (analysis.success) {
+    // Reports are filtered by file extension here; tokei's --types flag takes language names.
     const extensions = normalizeExtensions(options.extensions);
     const excluded = ignore({ ignorecase: false }).add(rules);
     for (const language of Object.values(analysis.data)) {
@@ -214,13 +135,6 @@ function splitExcludes(exclude: string[]): { cli: string[]; rules: string[] } {
 /** Builds CLI arguments for tokei invocation. */
 function buildArgs(path: string, options: TokeiOptions): string[] {
   const args = [path, "--output", "json"];
-
-  if (options.extensions !== undefined && options.extensions.length > 0) {
-    // Always pass -t when the caller supplied extensions; omitting it would
-    // return counts for every language instead of the requested subset.
-    const languages = extensionsToLanguages(normalizeExtensions(options.extensions));
-    args.push(`--types=${languages.join(",")}`);
-  }
 
   for (const pattern of options.exclude ?? []) {
     // A blank gitignore pattern matches nothing, but tokei reads it as "exclude everything".

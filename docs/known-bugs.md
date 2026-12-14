@@ -158,19 +158,14 @@ declaration site no longer states the answer.
 
 See `docs/tools-health.md`.
 
-### Extension filters silently return nothing on tokei-backed tools
+### Extensions tokei does not recognize count nothing
 
 **Tools:** `get_line_counts`, `check_thresholds`
 
-`extensions` is translated to tokei language names through a fixed table. An extension
-outside that table is passed through verbatim and only matches if it happens to name a
-tokei language. `.zig` works because the language is called Zig. The table maps `.hcl`,
-`.tf`, and `.tfvars` to HCL. Other unmapped extensions whose names differ from their
-tokei language still return an empty result rather than an error. That response is
-indistinguishable from "no such files".
-
-This is unrelated to case: `extensions` matching is now case-insensitive on every tool,
-tokei-backed or not, so `[".TS"]` and `[".ts"]` find the same files.
+These tools count only files that tokei assigns to a language, then keep those whose extension
+is in `extensions`. A file with an extension tokei does not recognize is never counted, so such
+a filter returns an empty result rather than an error. That response is indistinguishable from
+"no such files". `tokei --languages` lists the recognized extensions.
 
 See `docs/tools-overview.md`.
 
