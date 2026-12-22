@@ -25,7 +25,7 @@ Agent and skill files and the rest of `docs/` belong to `docs-reality-sync` and
 - Every file that must be read every session appears in `AGENTS.md` as an
   `@path` line next to a prose "read ... every session" sentence, because Codex
   does not resolve `@` imports. Each `@path` resolves.
-- Root `AGENTS.md` stays near 2 KB (`wc -c`). Report overflow as move candidates
+- Root `AGENTS.md` stays near 5 KB (`wc -c`). Report overflow as move candidates
   for linked topic files under `docs/`.
 
 ## Content rules
