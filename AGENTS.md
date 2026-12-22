@@ -4,15 +4,19 @@ MCP server providing codebase analysis tools for AI assistants. Run `npm run che
 
 ## Tests
 
+Read [docs/testing.md](./docs/testing.md) before writing or changing a test.
+
 - Name each test module for the behaviour it pins.
-- Never skip silently. A missing dependency or fixture is a failure, not a skip.
+- A missing dependency or fixture is a failure, not a skip.
 - Don't hand-write fake responses. Record the real response as a fixture and test against it.
-- Failure handling and fixtures: [docs/testing.md](docs/testing.md).
 
 ## Code
 
-- Never silence a linter, type checker or test (`eslint-disable`, `@ts-ignore`, `skip`). Fix the cause, or stop and ask.
-  Exception: `@ts-expect-error` in a test that passes an invalid type on purpose.
+- The only allowed checker suppression is `@ts-expect-error` in a test that passes an invalid type on purpose.
+
+## Shared workspaces
+
+- If `turnwarden` is available, read [docs/agent-workflow.md](./docs/agent-workflow.md#turnwarden) before editing or running checks.
 
 ## Before finishing
 
@@ -20,9 +24,9 @@ MCP server providing codebase analysis tools for AI assistants. Run `npm run che
 
 ## This file
 
-- Keep it under 2 KB. Put detail in topic files and link to them here.
+- Keep it under 5 KB. Put detail in topic files and link to them here.
 
 ## Topic files
 
-- [docs/agent-workflow.md](./docs/agent-workflow.md): commands, method, navigation, skills and agents
+- [docs/agent-workflow.md](./docs/agent-workflow.md): turnwarden, verification, references
 - [docs/codex-workflows.md](./docs/codex-workflows.md): Codex entrypoints and adapters

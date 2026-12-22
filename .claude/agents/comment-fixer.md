@@ -34,11 +34,7 @@ Do not pull unrelated recent commits into the default scope.
 - Remove inline comments that merely narrate operations, plus demonstrably stale or misleading comments.
 - Keep useful section separators. Remove commented-out dead code unless its purpose is documented.
 - Leave uncertain comments unchanged and report the missing evidence.
-- Preserve license/legal headers and lint directives.
 - Preserve active TODO/FIXME/HACK markers. Pass them to `standards-enforcer`, which owns the underlying issue.
-
-For example, `timeout = 30` proves a value, not that it was tuned to avoid flaky CI.
-Do not invent that explanation.
 
 Only edit comments. Executable changes belong to the relevant fixer.
 

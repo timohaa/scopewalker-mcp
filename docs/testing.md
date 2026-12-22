@@ -1,20 +1,19 @@
 # Testing
 
-Extends the Tests rules in `AGENTS.md`.
+Extends the Tests rules in `AGENTS.md`. See the Testing section of
+[patterns.md](./patterns.md#testing) for harness and helper usage.
 
-- Inline mocks of this repository's own modules remain fine.
+## Mocks
+
+- Tool tests run the real `tokei` binary and real parsers on files they write. To check call arguments, wrap the real function in a spy (`vi.fn(actual.analyze)`).
+- Mock an external tool only to inject a fault it cannot produce on demand (spawn error, timeout, oversized output). Prefer a real failure where one exists, such as `vi.stubEnv("PATH", "")` for a missing binary.
+- Inline mocks of this repository's own modules are fine for wiring and fault injection. Do not use them to fake a tool's success payload.
+
+## Fixtures
+
+- Recorded inputs live in `src/__fixtures__/` and `tests/fixtures/`. Keep recordings that glob tests must not list (such as `tests/fixtures/tokei/sample-ts.json`, a real tokei response) outside `src/__fixtures__/`.
 - Remove secrets and personal data from a recording before committing it.
 
-## When a test fails
+## Timing
 
-- Diagnose it against intended behaviour before editing code or tests.
-  The fix may span production code, shared test utilities, fixtures and
-  regression coverage.
-- Do not weaken assertions, widen timeouts, add sleeps or add retries to
-  hide a race. Use deterministic state setup and observable readiness
-  conditions.
-- When a failure exposes a coverage gap, add a regression test at the most
-  useful boundary.
-- Verify the focused failure first, then run the affected suite and the
-  relevant integration tests. Use repeated or stress runs only to test a
-  specific flakiness hypothesis or verify a stability fix.
+- Wait on an observable condition. Do not add sleeps or widen timeouts to hide a race.

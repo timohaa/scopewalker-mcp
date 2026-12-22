@@ -1,7 +1,7 @@
 ---
 name: markdown-quality-fixer
 description: Find changed Markdown files and fix all markdownlint and table-formatting problems. Use after Markdown changes and before commits.
-model: haiku
+model: sonnet
 tools: Bash, Read, Edit, Glob, Grep
 ---
 

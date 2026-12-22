@@ -25,8 +25,8 @@ copied-logic assertions, asserting only a mock's own return value); file or
 `describe`/`it` names that do not say the behaviour pinned (split suites keep
 the `<source>.<behaviour>.test.ts` form); `.skip`, `.todo`, `skipIf`,
 `retry` or early returns; hand-written fake responses (record a fixture, or
-flag it); mocks used for anything but a fault the real
-tool cannot produce on demand; sleeps, wall-clock time, shared state or
+flag it); mocks that
+`docs/testing.md` does not allow; sleeps, wall-clock time, shared state or
 order dependence; `@ts-ignore` or `eslint-disable`.
 
 ## 2. Prune clear redundancy
@@ -54,7 +54,7 @@ and the in-scope tests (`npm run test:coverage` in a full sweep).
 
 ## Rules
 
-- Never lower thresholds, widen coverage `exclude`, or weaken a test.
+- Never widen coverage `exclude`.
 - Change production code only to fix a bug a stronger assertion exposed;
   report it. Architectural changes: flag, don't make.
 

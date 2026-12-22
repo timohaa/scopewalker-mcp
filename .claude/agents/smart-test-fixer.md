@@ -34,11 +34,9 @@ outdated. Fix type errors first, then lint (`npm run lint:fix`), then tests.
 
 ## Rules
 
-The test rules in `AGENTS.md` apply. In addition:
+Follow `docs/testing.md`. In addition:
 
-- Never delete a test or add `.skip`, `.todo`, `skipIf` or `retry`.
-- Mock only to inject a fault the real tool cannot produce on demand.
-- Do not weaken an assertion until it cannot fail.
+- Never delete a test. Pruning belongs to `test-quality-enforcer`.
 - If a fix needs architectural changes, leave it and flag it.
 
 Report issues by category, files changed with the fix, and the actual final

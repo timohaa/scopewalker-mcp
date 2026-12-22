@@ -1,30 +1,14 @@
 # Agent Workflow
 
-Working method for agents in this repository. The rules in [AGENTS.md](../AGENTS.md) take precedence.
+- After changing a tool, verify its output with the tool itself or its tests. `npm run check` does not run tests.
+- Check [known-bugs.md](./known-bugs.md) before chasing unexpected tool output.
+- See [patterns.md](./patterns.md) for code layout and [TOOLS.md](../TOOLS.md) for the tool reference.
+- `/polish` runs the quality pipeline with the agents in `.claude/agents/`.
 
-## Commands
+## Turnwarden
 
-Scripts are in `package.json`. Pass every target file to one command (`npx vitest run a.test.ts b.test.ts`, `npx markdownlint-cli f1 f2`, or one `grep -nE` across all files).
+When the `turnwarden` MCP server is available, follow its coordination rules. These points apply them to this repository:
 
-## Method
-
-- For ambiguous requests, sketch a short plan and state assumptions and tradeoffs before editing.
-- Define a success criterion before starting and loop until it passes. Verify tool output with the tool itself or its tests; `npm run check` alone is insufficient.
-- **Never create `_enhanced`, `_v2`, or `_new` duplicate file variants**; edit the original file.
-- Use the project's own MCP tools to understand and validate code.
-- If LSP tools are available in your session, prefer them (`workspaceSymbol`, `findReferences`, `goToDefinition`, `hover`) over Grep/Read for code navigation; otherwise use Grep for text/pattern searches.
-
-## Tests
-
-- Tool tests run the real `tokei` binary and real parsers on files they write. A missing binary fails the test. Do not mock a success payload; wrap the real function in a spy (`vi.fn(actual.analyze)`) when a test needs call arguments.
-- Mock only to inject a fault the real tool cannot produce on demand (spawn error, timeout, oversized output). Prefer a real failure where one exists, such as `vi.stubEnv("PATH", "")` for a missing binary.
-- Recorded inputs live in `src/__fixtures__/` and `tests/fixtures/`. Keep recordings that glob tests must not list (such as `tests/fixtures/tokei/sample-ts.json`, a real tokei response) outside `src/__fixtures__/`.
-- Tests that write files get a per-test temp directory from `scratchDir()` or `scratchFiles()` in `src/testUtils/scratchDir.ts`. Vitest removes it when the test ends.
-- Follow the Testing and Adding a Tool sections of [patterns.md](./patterns.md) for layout and harness selection.
-
-## Reference
-
-- [TOOLS.md](../TOOLS.md): tool reference
-- [docs/](./): tool documentation and enforcement requirements; check [known-bugs.md](./known-bugs.md) before chasing unexpected output
-- `/polish`: quality-pipeline slash command
-- `.claude/agents/`: specialized agents for standards, testing, docs, and code-quality enforcement (see directory for the full list)
+- `npm run check`, `npm run lint:fix` and `npm run format` can rewrite any file in `src/`. Hold an edit lease on `src/` while they run, or use the non-fixing scripts in [code-quality.md](./code-quality.md#scope).
+- Run the full suite, coverage, and multi-file Vitest commands through the test lock: `turnwarden run --name agent-tests -- npm run test`. A single-file `npx vitest run <file>` can skip the lock.
+- Release edit leases before running tests. The exception is a deliberately broken target: keep its lease until you restore it.

@@ -14,8 +14,6 @@ Apply these adapters when following a shared Claude workflow in Codex:
 - Translate `Agent` and `subagent_type` into the available Codex delegation API. Select the matching custom agent when supported. Otherwise, pass its `.claude/agents/<name>.md` path and these adapters to a general subagent.
 - Preserve pipeline order and waits. Run polish steps 4a/4b concurrently when supported. If delegation is unavailable, read each agent definition and run the steps sequentially; report that fallback.
 - Resolve workflow commands and paths from this repository root. Read applicable nested `AGENTS.md` instructions before editing subprojects.
-- Ask only for requirements missing from the task and repository context. Shared workflows do not override user instructions or authorize unrelated work.
-- Include `.agents/skills/` and `.codex/agents/` in documentation audits. Verify entrypoint references as well as shared sources.
 - When auditing instructions, distinguish Claude's `@path` imports from Codex's `AGENTS.md` discovery. Verify Codex behavior against official OpenAI documentation; preserve both clients' working entrypoints.
 
 Discovery and configuration follow the official [skills](https://learn.chatgpt.com/docs/build-skills) and [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) documentation.
