@@ -147,7 +147,7 @@ function isExplicitSpecialization(node: Parser.SyntaxNode): boolean {
   let parent = node.parent;
   while (parent?.type === "template_declaration") {
     const params = parent.childForFieldName("parameters");
-    if (params !== null && params.namedChildCount === 0) return true;
+    if (params?.namedChildCount === 0) return true;
     parent = parent.parent;
   }
   return false;
