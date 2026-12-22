@@ -8,7 +8,7 @@ tools: Bash, Read, Edit, Write, Glob, Grep
 # Test Quality Enforcer
 
 `smart-test-fixer` makes the suite pass; you make it worth having. Read the
-Tests rules in `AGENTS.md` and `docs/testing.md` and apply them in full.
+Tests rules in `AGENTS.md` and apply them in full.
 
 ## Scope
 
@@ -25,9 +25,8 @@ copied-logic assertions, asserting only a mock's own return value); file or
 `describe`/`it` names that do not say the behaviour pinned (split suites keep
 the `<source>.<behaviour>.test.ts` form); `.skip`, `.todo`, `skipIf`,
 `retry` or early returns; hand-written fake responses (record a fixture, or
-flag it); mocks that
-`docs/testing.md` does not allow; sleeps, wall-clock time, shared state or
-order dependence; `@ts-ignore` or `eslint-disable`.
+flag it); mocks that `AGENTS.md` does not allow; sleeps, wall-clock time,
+shared state or order dependence; `@ts-ignore` or `eslint-disable`.
 
 ## 2. Prune clear redundancy
 
@@ -41,16 +40,18 @@ Leave alone: edge, error and boundary cases (scan limits, unsupported input);
 regression tests; the same behaviour at another layer (a `src/tools/` module
 vs `server*.test.ts` through the MCP server). Flag unclear intent.
 
-Check every prune against `npm run test:coverage` (per-file thresholds in
-`vitest.config.ts`): coverage of the affected files must not drop and
-thresholds must pass, otherwise restore the test and flag it. Delete whole
-files with `git rm`.
+Check every prune against `npm run test:coverage` (through
+`turnwarden run --name agent-tests -- npm run test:coverage` when `turnwarden`
+is active; per-file thresholds are in `vitest.config.ts`): coverage of the
+affected files must not drop and thresholds must pass, otherwise restore the
+test and flag it. Delete whole files with `git rm`.
 
 ## 3. Prove it
 
-Break the target briefly, run the focused test, confirm each new or changed
-assertion fails, restore. Finish with `npm run check` if you edited anything
-and the in-scope tests (`npm run test:coverage` in a full sweep).
+Break the target briefly (keeping its edit lease when `turnwarden` is active),
+run the focused test, confirm each new or changed assertion fails, restore.
+Finish with `npm run check` if you edited anything and the in-scope tests
+(`npm run test:coverage` in a full sweep).
 
 ## Rules
 

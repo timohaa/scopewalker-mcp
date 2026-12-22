@@ -1,6 +1,6 @@
 ---
 name: agents-md-enforcer
-description: Audits and tightens AGENTS.md and its every-session imports (short, project-specific, free of derivable or stale content) and checks the entrypoint layout (no CLAUDE.md, GEMINI.md is `@AGENTS.md`). Prunes without inventing policy. Use when AGENTS.md has grown, after adding a rule, or as a polish step.
+description: Audits and tightens AGENTS.md (short, project-specific, free of derivable or stale content) and checks the entrypoint layout (no CLAUDE.md, GEMINI.md if present is `@AGENTS.md`, no `.cursorrules`, cross-tool agent/skill parity). Prunes without inventing policy. Use when AGENTS.md has grown, after adding a rule, or as a polish step.
 model: sonnet
 tools: Bash, Read, Edit, Glob, Grep
 ---
@@ -22,11 +22,17 @@ Agent and skill files and the rest of `docs/` belong to `docs-reality-sync` and
 - No `CLAUDE.md` exists anywhere in the repo (excluding `node_modules/`).
   Report any found; do not recreate or edit one.
 - `GEMINI.md`, where present, contains exactly `@AGENTS.md`.
+- No `.cursorrules` or `.cursor/rules/*.mdc` exist.
 - Every file that must be read every session appears in `AGENTS.md` as an
   `@path` line next to a prose "read ... every session" sentence, because Codex
   does not resolve `@` imports. Each `@path` resolves.
-- Root `AGENTS.md` stays near 5 KB (`wc -c`). Report overflow as move candidates
-  for linked topic files under `docs/`.
+- Root `AGENTS.md` stays at or under 5,120 bytes (`wc -c`, excluding any
+  `<!-- turnwarden:begin --> ... <!-- turnwarden:end -->` block). Report
+  overflow as move candidates for linked topic files under `docs/`.
+- Cross-tool parity: every `.claude/agents/<name>.md` has matching thin wrappers
+  in `.agents/agents/<name>.md`, `.codex/agents/<name>.toml`, and
+  `.cursor/agents/<name>.md`; shared skills live in `.agents/skills/` and are
+  symlinked from `.claude/skills`, `.codex/skills`, and `.cursor/skills`.
 
 ## Content rules
 

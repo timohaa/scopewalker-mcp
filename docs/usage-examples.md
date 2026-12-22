@@ -140,7 +140,7 @@ A fixer pipeline must carry unresolved findings between agents and verify the fi
 
 Pass the scope, changed files, unresolved findings, and completed verification to each agent.
 Reuse successful verification only when relevant inputs and requirements are unchanged, including dependencies and configuration.
-The [polish workflow](../.claude/skills/polish/SKILL.md) preserves this sequence.
+The [polish workflow](../.agents/skills/polish/SKILL.md) preserves this sequence.
 
 ## Optional: Share Instructions Across Coding Tools
 
@@ -160,13 +160,12 @@ Use the mechanism documented by your coding tool and check that it loaded the in
 
 ### This Repository's Workflow Layout
 
-This repository keeps the workflow bodies in `.claude/`.
-Codex skills in `.agents/skills/`, Codex agents in `.codex/agents/`, and Antigravity agents in `.agents/agents/` load those shared files.
-Keep their descriptions and references synchronized. Codex entrypoint locations follow
+This repository keeps canonical agent definitions in `.claude/agents/` and thin wrappers in `.agents/agents/`, `.codex/agents/`, and `.cursor/agents/`.
+Shared skills live in `.agents/skills/` and are symlinked into `.claude/skills`, `.codex/skills`, and `.cursor/skills`.
+Keep descriptions and references synchronized across all four tools. Codex entrypoint locations follow
 OpenAI's [skills](https://learn.chatgpt.com/docs/build-skills) and
 [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) documentation.
 
-The repository's [Codex adapters](./codex-workflows.md) handle client-specific instructions.
 Its polish entrypoints are explicit-only.
 
 Maintain one enforcement reference instead of repeating tool catalogs in every skill.

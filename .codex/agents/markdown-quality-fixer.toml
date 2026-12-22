@@ -1,8 +1,3 @@
 name = "markdown-quality-fixer"
 description = "Find changed Markdown files and fix all markdownlint and table-formatting problems. Use after Markdown changes and before commits."
-developer_instructions = """
-Read AGENTS.md and docs/codex-workflows.md at the repository root.
-Read .claude/agents/markdown-quality-fixer.md from that same root and follow its workflow for the assigned task.
-Apply the Codex adapters to Claude-specific instructions. Source frontmatter is Claude metadata, not Codex configuration.
-Resolve source paths from the repository root, including when working in a subdirectory.
-"""
+developer_instructions = "Read `.claude/agents/markdown-quality-fixer.md` from the repository root and follow its Markdown body for the assigned scope. Ignore its YAML frontmatter (`model`, `tools`, `mcpServers`); inherit the parent Codex model and permissions. Respect assigned file ownership, do not commit unless assigned, and report any unavailable checks without claiming they passed."

@@ -17,8 +17,9 @@ npx prettier --check src 2>&1
 ```
 
 Fix formatting first (`npm run format`), then type errors, then lint errors
-(`npm run lint:fix`, then by hand). Re-run all three checks until they report
-zero errors.
+(`npm run lint:fix`, then by hand). When `turnwarden` is active, scope fixing
+commands to owned files or hold an edit lease on `src/`. Re-run all three checks
+until they report zero errors.
 
 A `check:versions` failure (from `npm run check`) means `manifest.json` /
 `server.json` versions are out of sync with `package.json`. Update the version

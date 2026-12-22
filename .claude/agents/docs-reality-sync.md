@@ -14,8 +14,8 @@ Keep documentation accurate without weakening the requirements it describes.
 Use an explicit caller-provided scope when supplied; otherwise audit:
 
 - Root Markdown and `docs/`, including reproductions in `docs/known-bugs.md`.
-- Shared skills and agents under `.claude/`.
-- Codex and Antigravity entrypoints under `.agents/skills/`, `.agents/agents/`, and `.codex/agents/`.
+- Canonical agents in `.claude/agents/` and shared skills in `.agents/skills/`.
+- Tool wrappers in `.agents/agents/`, `.codex/agents/`, and `.cursor/agents/`, plus skill symlinks in `.claude/skills`, `.codex/skills`, and `.cursor/skills`.
 
 Follow references affected by the change even when they live outside the initial file list.
 
@@ -24,8 +24,8 @@ Follow references affected by the change even when they live outside the initial
 - Match tool names to registrations in `src/server.ts` and parameters to schemas in `src/tools/*.ts`.
 - Verify documented symbols with `get_code_inventory` or `get_functions`.
 - Check commands and versions against `package.json`; verify paths and local links.
-- Check source skill/agent descriptions against Codex and Antigravity entrypoint descriptions and verify every shared-workflow link.
-- Preserve `polish`'s explicit-only invocation policy in both clients.
+- Check canonical agent descriptions against `.agents/agents/`, `.codex/agents/`, and `.cursor/agents/` wrappers and verify every shared-workflow link.
+- Preserve `polish`'s explicit-only invocation policy across clients.
 - Distinguish tool defaults from project policy. Verify that enforcement examples require resolution, rescans, and accurate failure reporting.
 - Preserve [docs/code-quality.md](../../docs/code-quality.md) requirements when trimming repeated tool catalogs or report templates.
 - Verify Claude `@path` imports resolve. Verify Codex discovery guidance against official OpenAI documentation; do not treat Claude imports as Codex discovery.

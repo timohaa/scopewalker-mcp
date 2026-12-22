@@ -46,7 +46,7 @@ describe the specific conflict and leave that finding unresolved while completin
 
 ## Final Verification
 
-After code edits, run `npm run check`, `npm run test`, and `npm run build` once on the final state.
+After code edits, run `npm run check`, `npm run test`, and `npm run build` once on the final state (when `turnwarden` is active, run `npm run test` via `turnwarden run --name agent-tests -- npm run test` and hold a lease on `src/` or use the non-fixing scripts in `docs/code-quality.md`).
 Rerun any Scopewalker checks affected by the final edits, including formatting changes.
 If no code changed, report scan results and any previously supplied verification; do not infer a pass from zero edits.
 
