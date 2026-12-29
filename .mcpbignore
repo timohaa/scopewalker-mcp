@@ -26,6 +26,7 @@ GEMINI.md
 CONTRIBUTING.md
 TOOLS.md
 server.json
+mcp-publisher
 firebase-debug.log
 package-lock.json
 *.tgz
