@@ -81,6 +81,7 @@ jobs:
           jq --arg v "$VERSION" '.version = $v' manifest.json > manifest.tmp && mv manifest.tmp manifest.json
 
       - name: Install mcp-publisher
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -103,13 +104,21 @@ jobs:
             echo "Waiting for scopewalker-mcp@$VERSION on npm (attempt $attempt)..."
             sleep 10
           done
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
 
       - name: Build .mcpb bundle
         run: |
           npm prune --omit=dev
           npm run bundle:mcpb
+
+      - name: Verify the desktop bundle
+        run: |
+          unzip -tq scopewalker-mcp.mcpb
+          if unzip -Z1 scopewalker-mcp.mcpb | grep -Fx 'mcp-publisher'; then
+            echo "::error::The desktop bundle contains the registry publisher."
+            exit 1
+          fi
 
       - name: Create GitHub Release
         run: gh release create "$GITHUB_REF_NAME" scopewalker-mcp.mcpb --generate-notes
