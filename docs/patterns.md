@@ -68,12 +68,7 @@ walkNode(tree.rootNode, (node) => {
 
 ## Adding a Tool
 
-A new tool touches, besides `src/tools/[toolName].ts` and its test:
-
-- `src/types/[concern].ts` (Zod schema + `z.infer` type), exported from `src/types/index.ts`
-- the `register*Tool(server, context)` call in `createServer()` in `src/server.ts`
-- `EXPECTED_TOOLS` in `src/server.test.ts` and `CALLS` in `src/server.outputSchema.test.ts`
-- `TOOLS.md` quick reference, the matching `docs/tools-*.md`, and the tool list and count in `README.md` and `docs/tools-overview.md`
+Follow the file checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-new-tool).
 
 ## Error Handling
 

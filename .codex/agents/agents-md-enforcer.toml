@@ -1,8 +1,3 @@
 name = "agents-md-enforcer"
-description = "Audits and tightens AGENTS.md and its every-session imports (short, project-specific, free of derivable or stale content) and checks the entrypoint layout (no CLAUDE.md, GEMINI.md is `@AGENTS.md`). Prunes without inventing policy. Use when AGENTS.md has grown, after adding a rule, or as a polish step."
-developer_instructions = """
-Read AGENTS.md and docs/codex-workflows.md at the repository root.
-Read .claude/agents/agents-md-enforcer.md from that same root and follow its workflow for the assigned task.
-Apply the Codex adapters to Claude-specific instructions. Source frontmatter is Claude metadata, not Codex configuration.
-Resolve source paths from the repository root, including when working in a subdirectory.
-"""
+description = "Audits and tightens AGENTS.md (short, project-specific, free of derivable or stale content) and checks the entrypoint layout (no CLAUDE.md, GEMINI.md if present is `@AGENTS.md`, no `.cursorrules`, cross-tool agent/skill parity). Prunes without inventing policy. Use when AGENTS.md has grown, after adding a rule, or as a polish step."
+developer_instructions = "Read `.claude/agents/agents-md-enforcer.md` from the repository root and follow its Markdown body for the assigned scope. Ignore its YAML frontmatter (`model`, `tools`, `mcpServers`); inherit the parent Codex model and permissions. Respect assigned file ownership, do not commit unless assigned, and report any unavailable checks without claiming they passed."

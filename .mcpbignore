@@ -1,17 +1,26 @@
 # Keep the bundle to runtime essentials: manifest.json, dist/, node_modules/, package.json
 src/
+tests/
 scripts/
 coverage/
 docs/
 .github/
+.agents/
 .claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
 .git/
+.markdownlint.json
+*.local
 scratchpad/
 *.test.*
 dist/**/*.test.*
 eslint.config.js
 vitest.config.ts
 tsconfig.json
+tsconfig.build.json
 AGENTS.md
 GEMINI.md
 CONTRIBUTING.md

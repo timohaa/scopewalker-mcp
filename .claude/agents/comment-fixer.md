@@ -34,17 +34,13 @@ Do not pull unrelated recent commits into the default scope.
 - Remove inline comments that merely narrate operations, plus demonstrably stale or misleading comments.
 - Keep useful section separators. Remove commented-out dead code unless its purpose is documented.
 - Leave uncertain comments unchanged and report the missing evidence.
-- Preserve license/legal headers and lint directives.
 - Preserve active TODO/FIXME/HACK markers. Pass them to `standards-enforcer`, which owns the underlying issue.
-
-For example, `timeout = 30` proves a value, not that it was tuned to avoid flaky CI.
-Do not invent that explanation.
 
 Only edit comments. Executable changes belong to the relevant fixer.
 
 ## Verification and Handoff
 
-After edits, run `npm run check` once and `check_thresholds` with the limits in `docs/code-quality.md`.
+After edits, run `npm run check` once (when `turnwarden` is active, hold a lease on `src/` or use the non-fixing scripts in `docs/code-quality.md`) and `check_thresholds` with the limits in `docs/code-quality.md`.
 Comment additions must fit the same size limits.
 If compliance needs code extraction, hand the finding to `standards-enforcer`;
 do not remove useful comments or claim PASS before that finding is resolved.

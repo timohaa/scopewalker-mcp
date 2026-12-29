@@ -15,6 +15,10 @@ npm run check 2>&1
 npm run test 2>&1
 ```
 
+When `turnwarden` is active, run full or multi-file Vitest via
+`turnwarden run --name agent-tests -- npm run test`, and scope `lint:fix` or
+`npm run check` to owned files (or hold a lease on `src/`).
+
 If your prompt says lint/typecheck was already verified green, skip the initial
 `npm run check` and run it only after you edit source files.
 
@@ -34,11 +38,9 @@ outdated. Fix type errors first, then lint (`npm run lint:fix`), then tests.
 
 ## Rules
 
-The test rules in `AGENTS.md` apply. In addition:
+Follow the Tests rules in `AGENTS.md`. In addition:
 
-- Never delete a test or add `.skip`, `.todo`, `skipIf` or `retry`.
-- Mock only to inject a fault the real tool cannot produce on demand.
-- Do not weaken an assertion until it cannot fail.
+- Never delete a test. Pruning belongs to `test-quality-enforcer`.
 - If a fix needs architectural changes, leave it and flag it.
 
 Report issues by category, files changed with the fix, and the actual final

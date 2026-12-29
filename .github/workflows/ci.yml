@@ -9,7 +9,7 @@ on:
   pull_request:
 
 env:
-  TOKEI_VERSION: "14.0.0"
+  TOKEI_VERSION: "15.0.0"
 
 jobs:
   macos-paths:
