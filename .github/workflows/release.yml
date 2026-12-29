@@ -5,9 +5,9 @@ on:
     tags: ["v*"]
 
 env:
-  TOKEI_VERSION: "14.0.0"
+  TOKEI_VERSION: "15.0.0"
   # Pinned and checksummed against the published release checksums file below.
-  MCP_PUBLISHER_VERSION: "v1.8.1"
+  MCP_PUBLISHER_VERSION: "v1.8.53"
 
 jobs:
   release:

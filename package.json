@@ -1,6 +1,6 @@
 {
   "name": "scopewalker-mcp",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "MCP server for codebase analysis",
   "mcpName": "io.github.timohaa/scopewalker-mcp",
   "main": "dist/index.js",
@@ -71,18 +71,19 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/eslint-plugin": "^8.70.0",
-    "@typescript-eslint/parser": "^8.70.0",
-    "@vitest/coverage-v8": "^5.0.1",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
-    "eslint-plugin-import-x": "^4.20.4",
+    "eslint-plugin-import-x": "^4.20.5",
     "eslint-plugin-prettier": "^5.5.7",
-    "markdown-table-formatter": "^2.1.0",
+    "markdown-table-formatter": "^2.2.0",
     "prettier": "^3.10.3",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.77.0",
-    "vitest": "^5.0.1"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "fsevents@2.3.3": true,
@@ -97,7 +98,6 @@
     "tree-sitter-python@0.25.0": true,
     "tree-sitter-ruby@0.23.1": true,
     "tree-sitter-rust@0.24.0": true,
-    "tree-sitter-typescript@0.23.2": true,
-    "unrs-resolver@1.12.2": true
+    "tree-sitter-typescript@0.23.2": true
   }
 }
